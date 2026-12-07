@@ -1,0 +1,34 @@
+# Fichiers à ne jamais mettre dans le dépôt public (ne remplace pas ta relecture avant chaque commit)
+.DS_Store
+Thumbs.db
+
+# Données : sauvegardes, tickets, listes (majuscules incluses : Git distingue la casse)
+*.[jJ][sS][oO][nN]
+*.[cC][sS][vV]
+*.[pP][dD][fF]
+*.[xX][lL][sS]*
+*.numbers
+*.[zZ][iI][pP]
+*.[bB][aA][kK]
+*.log
+donnees/
+sauvegardes/
+tickets/
+
+# Photos (tickets, produits)
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[hH][eE][iI][cC]
+*.[hH][eE][iI][fF]
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.npmrc
+
+# Exceptions : fichiers de l'app sans donnée personnelle
+!manifest.json
+!manifest.webmanifest
