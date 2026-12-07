@@ -1,1 +1,272 @@
-Bonjour
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover : l'app utilise tout l'écran de l'iPhone, zones sûres comprises -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Ces deux lignes permettent l'ouverture en plein écran depuis l'écran d'accueil de l'iPhone -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Courses">
+<title>Courses – test sauvegarde</title>
+<style>
+  /* Couleurs qui suivent automatiquement le mode clair / sombre de l'iPhone */
+  :root { color-scheme: light dark; }
+  body {
+    font-family: -apple-system, system-ui, sans-serif;
+    margin: 0; padding: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    font-size: 18px; line-height: 1.4;
+  }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .note { opacity: .7; font-size: 15px; margin-bottom: 16px; }
+  ul { list-style: none; padding: 0; margin: 0 0 16px; }
+  li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #8884; }
+  li span:first-child { overflow-wrap: anywhere; }
+  li span:last-child { white-space: nowrap; }
+  .vide { opacity: .6; padding: 12px 0; }
+  /* Boutons larges (au moins 44 px de haut) pour les utiliser d'une main */
+  button {
+    display: block; width: 100%; min-height: 48px; margin: 8px 0;
+    font-size: 18px; border-radius: 12px; border: 0;
+    background: #0a84ff; color: #fff;
+    touch-action: manipulation; /* supprime le délai et le zoom au double tap */
+  }
+  button:active { opacity: .7; }
+  button.secondaire { background: #8883; color: inherit; }
+  button.danger { background: #8883; color: #ff453a; margin-top: 32px; } /* éloigné des autres : évite le tap accidentel */
+  #message { min-height: 3em; margin: 0 0 8px; font-size: 16px; }
+  #stockage { opacity: .6; font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Test sauvegarde</h1>
+<div class="note">Produits fictifs. Étape 1 du plan : vérifier la sauvegarde vers iCloud Drive.</div>
+
+<ul id="liste"></ul>
+
+<div id="message" role="status" aria-live="polite"></div>
+
+<button id="ajouter">Ajouter un produit fictif</button>
+<button id="sauvegarder">Sauvegarder</button>
+<button id="restaurer" class="secondaire">Restaurer</button>
+<button id="effacer" class="danger">Effacer les données (test)</button>
+<!-- Sélecteur de fichier caché : ouvert par le bouton Restaurer -->
+<!-- Pas d'attribut accept : iOS peut griser des .json ; le contenu est validé après lecture -->
+<input id="fichier" type="file" hidden>
+
+<div id="stockage"></div>
+
+<script>
+'use strict';
+
+// Clé sous laquelle Safari garde nos données dans le stockage du navigateur (localStorage)
+const CLE = 'courses-test-v1';
+
+// Données de départ : 3 produits fictifs, prix en centimes entiers (249 = 2,49 €)
+function donneesInitiales() {
+  return {
+    version: 2,
+    habituels: [
+      { id: 'h1', nom: 'Produit A', prix_rayon: 249 },
+      { id: 'h2', nom: 'Produit B', prix_rayon: 1099 },
+      { id: 'h3', nom: 'Produit C', prix_rayon: 89 }
+    ]
+  };
+}
+
+// Contrôle strict d'un objet de données (fichier restauré OU contenu de localStorage).
+// Renvoie une copie propre, ou null si quoi que ce soit est invalide.
+// « Liste blanche » : seuls les champs connus sont recopiés, le reste est jeté.
+function valider(d) {
+  if (!d || typeof d !== 'object' || d.version !== 2 || !Array.isArray(d.habituels)) return null;
+  if (d.habituels.length > 5000) return null;
+  const ids = new Set();
+  const sortie = [];
+  for (const h of d.habituels) {
+    if (!h || typeof h !== 'object') return null;
+    if (typeof h.id !== 'string' || h.id.length === 0 || h.id.length > 50 || ids.has(h.id)) return null;
+    if (typeof h.nom !== 'string' || h.nom.length === 0 || h.nom.length > 200) return null;
+    if (!Number.isSafeInteger(h.prix_rayon) || h.prix_rayon < 0 || h.prix_rayon > 10000000) return null;
+    ids.add(h.id);
+    sortie.push({ id: h.id, nom: h.nom, prix_rayon: h.prix_rayon });
+  }
+  return { version: 2, habituels: sortie };
+}
+
+// Lecture protégée : si les données sont illisibles, on repart des valeurs de départ
+// et on garde une copie de l'ancien contenu sous une autre clé (rien n'est perdu en silence).
+function charger() {
+  let brut = null;
+  try {
+    brut = localStorage.getItem(CLE);
+    if (brut) {
+      const v = valider(JSON.parse(brut));
+      if (v) return v;
+      localStorage.setItem(CLE + '-corrompu', brut);
+    }
+  } catch (e) { /* stockage inaccessible ou JSON illisible */ }
+  return donneesInitiales();
+}
+
+// Enregistrement automatique. Renvoie true si ça a marché, false sinon.
+function enregistrer(d) {
+  try {
+    localStorage.setItem(CLE, JSON.stringify(d));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+let donnees = charger();
+
+// 249 -> « 2,49 € »
+function euros(centimes) {
+  return (centimes / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+}
+
+function dire(texte) {
+  document.getElementById('message').textContent = texte;
+}
+
+function afficher() {
+  const ul = document.getElementById('liste');
+  ul.textContent = '';
+  if (donnees.habituels.length === 0) {
+    const vide = document.createElement('li');
+    vide.className = 'vide';
+    vide.textContent = 'Aucun produit.';
+    ul.append(vide);
+    return;
+  }
+  for (const h of donnees.habituels) {
+    const li = document.createElement('li');
+    const nom = document.createElement('span');
+    const prix = document.createElement('span');
+    // textContent (et non innerHTML) : le texte est affiché tel quel, jamais interprété comme du code
+    nom.textContent = h.nom;
+    prix.textContent = euros(h.prix_rayon);
+    li.append(nom, prix);
+    ul.append(li);
+  }
+}
+
+// Date locale au format AAAA-MM-JJ, pour nommer le fichier de sauvegarde
+function dateDuJour() {
+  const d = new Date();
+  const deux = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + deux(d.getMonth() + 1) + '-' + deux(d.getDate());
+}
+
+// Plan B : téléchargement classique (le fichier arrive dans le dossier Téléchargements de Safari)
+function telecharger(fichier) {
+  const url = URL.createObjectURL(fichier);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fichier.name;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  // Révocation différée : l'annuler tout de suite pourrait interrompre le téléchargement sur Safari
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  dire('Fichier téléchargé : cherche-le dans Fichiers > Téléchargements.');
+}
+
+// ATTENTION : aucun « await » avant navigator.share. Safari n'autorise la feuille de partage
+// que dans la foulée du tap ; un délai avant l'appel peut la faire refuser (NotAllowedError).
+function sauvegarder() {
+  const nom = 'courses-' + dateDuJour() + '.json';
+  const fichier = new File([JSON.stringify(donnees, null, 2)], nom, { type: 'application/json' });
+  // Feuille de partage d'iOS : propose « Enregistrer dans Fichiers »
+  if (navigator.canShare && navigator.canShare({ files: [fichier] })) {
+    navigator.share({ files: [fichier] }).then(
+      () => dire('Feuille de partage fermée. Vérifie dans Fichiers > iCloud Drive que ' + nom + ' est bien là.'),
+      e => {
+        // AbortError = tu as fermé la feuille sans enregistrer : ce n'est pas une erreur
+        if (e.name === 'AbortError') dire('Sauvegarde annulée.');
+        else telecharger(fichier); // autre problème : on bascule sur le plan B
+      }
+    );
+  } else {
+    telecharger(fichier);
+  }
+}
+
+async function restaurer(fichier) {
+  try {
+    if (fichier.size > 1000000) throw new Error('fichier trop gros pour une sauvegarde');
+    const recu = valider(JSON.parse(await fichier.text()));
+    if (!recu) throw new Error('ce fichier n\'a pas le bon format ou contient des valeurs invalides');
+    // On n'adopte les données qu'une fois l'enregistrement réussi
+    if (!enregistrer(recu)) throw new Error('enregistrement impossible dans Safari');
+    donnees = recu;
+    afficher();
+    dire('Données restaurées : ' + donnees.habituels.length + ' produits.');
+  } catch (e) {
+    dire('Restauration impossible : ' + e.message + '. Tes données actuelles sont inchangées.');
+  }
+}
+
+// Identifiant unique : plus grand numéro existant + 1 (évite les doublons après une restauration)
+function nouvelId() {
+  let max = 0;
+  for (const h of donnees.habituels) {
+    const m = /^h(\d+)$/.exec(h.id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return 'h' + (max + 1);
+}
+
+document.getElementById('ajouter').addEventListener('click', () => {
+  const id = nouvelId();
+  const n = Number(id.slice(1));
+  const copie = { version: 2, habituels: donnees.habituels.concat([{ id, nom: 'Produit ' + n, prix_rayon: 100 * n + 50 }]) };
+  if (!enregistrer(copie)) { dire('Enregistrement impossible : le produit n\'a pas été ajouté.'); return; }
+  donnees = copie;
+  afficher();
+  dire('Produit ajouté et enregistré automatiquement.');
+});
+
+document.getElementById('sauvegarder').addEventListener('click', sauvegarder);
+document.getElementById('restaurer').addEventListener('click', () => document.getElementById('fichier').click());
+document.getElementById('fichier').addEventListener('change', e => {
+  if (e.target.files[0]) restaurer(e.target.files[0]);
+  e.target.value = ''; // permet de choisir le même fichier une seconde fois
+});
+
+// Effacer en deux taps : le 1er demande confirmation, le 2e (dans les 4 s) efface
+const boutonEffacer = document.getElementById('effacer');
+let attenteConfirmation = null;
+boutonEffacer.addEventListener('click', () => {
+  if (attenteConfirmation === null) {
+    boutonEffacer.textContent = 'Toucher encore pour confirmer';
+    attenteConfirmation = setTimeout(() => {
+      attenteConfirmation = null;
+      boutonEffacer.textContent = 'Effacer les données (test)';
+    }, 4000);
+    return;
+  }
+  clearTimeout(attenteConfirmation);
+  attenteConfirmation = null;
+  boutonEffacer.textContent = 'Effacer les données (test)';
+  try { localStorage.removeItem(CLE); } catch (e) { /* ignoré */ }
+  donnees = donneesInitiales();
+  afficher();
+  dire('Données effacées : retour aux 3 produits de départ.');
+});
+
+afficher();
+
+// Demande à Safari de protéger nos données contre l'effacement automatique (pas garanti)
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persist().then(
+    ok => { document.getElementById('stockage').textContent = ok ? 'Stockage protégé par Safari.' : 'Stockage non protégé : pense à sauvegarder.'; },
+    () => {}
+  );
+}
+</script>
+</body>
+</html>
