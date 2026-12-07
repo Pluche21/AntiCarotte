@@ -1,0 +1,56 @@
+/* Couleurs : variables CSS. En mode sombre de l'iPhone, on remplace simplement leurs valeurs. */
+:root {
+  --bg: #f2f2f7; --card: #fff; --txt: #111114; --sub: #6e6e76; --line: #ececf0;
+  --acc: #087a5a; --accbg: #e1f5ee; --fill: #efeff4; --tab: #fffffff2;
+  --shadow: 0 1px 2px #0000000d, 0 6px 18px #0000000a;
+  --tabh: 58px; /* hauteur de la barre d'onglets */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000; --card: #1c1c1e; --txt: #f5f5f7; --sub: #9b9ba3; --line: #2c2c30;
+    --acc: #34d399; --accbg: #10302a; --fill: #2a2a2e; --tab: #1c1c1ef2; --shadow: none;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0; background: var(--bg); color: var(--txt);
+  font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+/* Réserve en bas la place de la barre d'onglets + la zone sûre de l'iPhone */
+.app {
+  max-width: 480px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + var(--tabh) + 30px) calc(env(safe-area-inset-left) + 16px);
+}
+[hidden] { display: none !important; }
+h1:focus { outline: none; }
+h1 { font-size: 34px; letter-spacing: -.02em; margin: 4px 2px 14px; font-weight: 800; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; transition: transform .12s, opacity .12s; }
+button:active { transform: scale(.97); opacity: .85; }
+
+.hero { border-radius: 24px; padding: 20px; margin-bottom: 14px; color: #fff; background: linear-gradient(135deg, #066b4e, #0b8f6a 60%, #12a37a); box-shadow: 0 10px 24px #066b4e44; }
+@media (prefers-color-scheme: dark) { .hero { color: #00170e; box-shadow: none; background: linear-gradient(135deg, #34d399, #5be0b3); } }
+.hero small { opacity: .9; font-size: 14px; font-weight: 600; }
+.hero b { display: block; font-size: 46px; letter-spacing: -.03em; line-height: 1.1; margin: 2px 0 14px; }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill { background: #ffffff30; border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 700; }
+@media (prefers-color-scheme: dark) { .pill { background: #00170e22; } }
+
+.big { width: 100%; min-height: 58px; border-radius: 18px; background: var(--acc); color: #fff; font-weight: 700; font-size: 19px; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 8px 20px #0b8f6a40; }
+@media (prefers-color-scheme: dark) { .big { color: #00170e; box-shadow: none; } }
+
+.card { background: var(--card); border-radius: 20px; padding: 6px 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border: 0; }
+.row .n { flex: 1; min-width: 0; }
+.row .t { font-weight: 600; }
+.sub { color: var(--sub); font-size: 14px; }
+.st { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; white-space: nowrap; background: var(--fill); color: var(--sub); }
+.st.ok { background: var(--accbg); color: var(--acc); }
+.vide { color: var(--sub); text-align: center; padding: 28px 12px; font-size: 15px; }
+
+/* Barre d'onglets en bas, comme une app iOS */
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--tab); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid var(--line); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); z-index: 5; }
+.tabs button { flex: 1; min-height: var(--tabh); font-size: 11px; font-weight: 600; color: var(--sub); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.tabs svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabs .on { color: var(--acc); }
