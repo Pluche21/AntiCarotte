@@ -54,3 +54,18 @@ button:active { transform: scale(.97); opacity: .85; }
 .tabs button { flex: 1; min-height: var(--tabh); font-size: 11px; font-weight: 600; color: var(--sub); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
 .tabs svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabs .on { color: var(--acc); }
+
+/* --- Étape 3 : sauvegarde, rappel, boutons secondaires --- */
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--sub); margin: 22px 6px 8px; font-weight: 600; }
+p.sub { margin: 0 6px 10px; }
+.btn { width: 100%; min-height: 50px; border-radius: 14px; background: var(--fill); font-weight: 600; margin: 8px 0 0; }
+.big + .btn, .big + .big { margin-top: 10px; }
+.big { margin-top: 4px; }
+.btn.danger { color: #d70015; }
+@media (prefers-color-scheme: dark) { .btn.danger { color: #ff6961; } }
+.banner { background: var(--card); border-radius: 18px; padding: 14px 16px 6px; margin: 0 0 14px; box-shadow: var(--shadow); border-left: 5px solid #e8a200; }
+.banner .t { font-weight: 700; margin-bottom: 2px; }
+.banner .btn { margin: 10px 0 8px; }
+.banner .btns { display: flex; gap: 8px; }
+.banner .btns .btn { margin: 10px 0 8px; }
+.msg { min-height: 1.4em; margin: 6px 6px 0; }

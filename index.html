@@ -31,8 +31,14 @@
       <b>0,00 €</b>
       <div class="pills"><span class="pill">0 écart déclaré</span><span class="pill">0 en attente</span></div>
     </div>
+    <div id="rappel" class="banner" hidden>
+      <div class="t" id="rappel-titre"></div>
+      <div class="sub">Une sauvegarde protège tes données si Safari les efface ou si tu changes d'iPhone.</div>
+      <button type="button" class="btn" id="rappel-bouton">Sauvegarder maintenant</button>
+      <div class="msg sub" role="status" aria-live="polite"></div>
+    </div>
     <button class="big" data-go="course">＋&nbsp;Nouvelle course</button>
-    <div class="vide">Les courses et les écarts apparaîtront ici (étapes 3 à 11).</div>
+    <div class="vide" id="compteurs">…</div>
   </section>
 
   <section id="v-course" hidden>
@@ -52,7 +58,28 @@
       <div class="row"><div class="n"><div class="t">Connexion</div></div><span class="st" id="st-reseau">…</span></div>
       <div class="row"><div class="n"><div class="t">Version de l'app</div></div><span class="sub" id="version">…</span></div>
     </div>
-    <div class="vide">La sauvegarde et la restauration arrivent à l'étape 3.</div>
+    <h2>Données</h2>
+    <div class="card">
+      <div class="row"><div class="n"><div class="t">Contenu</div></div><span class="sub" id="contenu">…</span></div>
+      <div class="row"><div class="n"><div class="t">Dernière sauvegarde</div></div><span class="sub" id="derniere">…</span></div>
+      <div class="row"><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
+    </div>
+    <button type="button" class="big" id="sauvegarder">Sauvegarder</button>
+    <button type="button" class="btn" id="restaurer">Restaurer une sauvegarde</button>
+    <input id="fichier" type="file" hidden>
+    <div id="confirm-restauration" class="banner" role="alertdialog" aria-labelledby="confirm-texte" hidden>
+      <div class="t" id="confirm-texte"></div>
+      <div class="btns">
+        <button type="button" class="btn danger" id="confirm-oui">Remplacer</button>
+        <button type="button" class="btn" id="confirm-non">Annuler</button>
+      </div>
+    </div>
+    <div class="msg sub" role="status" aria-live="polite"></div>
+
+    <h2>Zone de test</h2>
+    <p class="sub">Pour essayer la sauvegarde avec des produits fictifs. Chaque bouton remplace toutes tes données : touche-le deux fois pour confirmer.</p>
+    <button type="button" class="btn" id="exemple">Charger un exemple fictif</button>
+    <button type="button" class="btn danger" id="effacer">Effacer toutes les données</button>
   </section>
 
 </main>
@@ -64,6 +91,7 @@
   <button type="button" data-go="reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Réglages</button>
 </nav>
 
+<script src="donnees.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

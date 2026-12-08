@@ -4,10 +4,10 @@
 // Changer le numéro (v1 -> v2) n'est utile que pour forcer un nettoyage complet ; les mises à jour courantes
 // se font toutes seules (voir « fetch » plus bas).
 const PREFIXE = 'anticarotte-';
-const CACHE = PREFIXE + 'v1';
+const CACHE = PREFIXE + 'v2';
 
 // Fichiers copiés sur l'iPhone pour fonctionner sans réseau
-const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const FICHIERS = ['./', 'index.html', 'style.css', 'donnees.js', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -41,7 +41,7 @@ self.addEventListener('fetch', event => {
         return rep;
       });
       if (copie) {
-        maj.catch(() => {}); // hors ligne : pas grave, on garde la copie
+        event.waitUntil(maj.catch(() => {})); // hors ligne : pas grave ; waitUntil laisse la mise à jour se terminer
         return copie;
       }
       // Pas de copie : réseau, et pour une page demandée hors ligne, repli sur l'accueil
