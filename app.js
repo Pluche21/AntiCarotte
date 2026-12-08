@@ -343,7 +343,7 @@ function analyserImport() {
   const r2 = el('div', 'row'), n2 = el('div', 'n');
   const nbDC = analyse.lignes.filter(l => l.dc).length, nbAnn = analyse.lignes.filter(l => l.annule && l.prix > 0).length;
   n2.append(el('div', 't', 'Lecture'));
-  n2.append(el('div', 'sub', analyse.lignes.length + ' lignes, ' + analyse.remises.length + ' remises, ' + nbAnn + ' annulation(s), ' + nbDC + ' ligne(s) DC- exclue(s) des habituels.'));
+  n2.append(el('div', 'sub', analyse.lignes.length + ' lignes, ' + analyse.remises.length + ' remises, ' + nbAnn + ' annulation(s), ' + nbDC + ' ligne(s) DC- exclue(s) des habituels.' + (analyse.total !== null && analyse.avertissements.length ? ' ' + analyse.avertissements.join(' ') : '')));
   r2.append(n2);
   controle.append(r2);
 

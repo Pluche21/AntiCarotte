@@ -29,6 +29,10 @@ function normaliser(s) {
 //   - lettre à la fin : TVA probable, ignorée
 const LIGNE = /^\s*\*?\s*(\S.*?)\s+(-?\d{1,5}[.,]\d{2})\s*(?:€|EUR)?\s*(?:[A-Z])?\s*$/;
 const MONTANT = /-?\d{1,5}[.,]\d{2}/g;
+// Article vendu en plusieurs exemplaires sur UNE ligne, le libellé étant sur la ligne d'avant :
+//   KIWI VERT PIECE
+//   4 X 0,59 EUR 2,36 EUR A     (quantité X prix unitaire, puis total de la ligne)
+const LIGNE_QTE = /^(\d{1,3})\s*X\s*(\d{1,5}[.,]\d{2})\s*(?:€|EUR)\s+(\d{1,5}[.,]\d{2})\s*(?:€|EUR)?\s*(?:[A-Z])?$/i;
 
 function analyserTicket(texte) {
   const res = { lignes: [], remises: [], total: null, somme: 0, ecart: null, ignorees: [], produits: [], avertissements: [] };
@@ -39,6 +43,7 @@ function analyserTicket(texte) {
   }
 
   // 1. Lecture ligne par ligne, jusqu'à la ligne « MONTANT DU »
+  let precedente = null; // dernière ligne non reconnue (peut être le libellé d'une ligne « 4 X 0,59 EUR 2,36 EUR »)
   for (const brute of brutes) {
     const ligne = brute.trim().slice(0, MAX_LIGNE);
     if (!ligne) continue;
@@ -47,11 +52,24 @@ function analyserTicket(texte) {
       if (montants) res.total = enCentimes(montants[montants.length - 1]);
       break; // tout ce qui suit (paiement, TVA...) ne nous intéresse pas
     }
+    const q = brute.trim().length > MAX_LIGNE ? null : LIGNE_QTE.exec(ligne);
+    if (q && res.ignorees.length && res.ignorees[res.ignorees.length - 1] === precedente) {
+      const unitaire = enCentimes(q[2]), prixTotal = enCentimes(q[3]), qte = Number(q[1]);
+      if (unitaire !== null && prixTotal !== null && qte > 0 && precedente.length <= MAX_LIBELLE) {
+        res.ignorees.pop(); // la ligne du dessus n'était pas « non reconnue » : c'est le libellé
+        const lib = precedente.replace(/^\*\s*/, '');
+        res.lignes.push({ libelle: lib, prix: prixTotal, dc: /^DC-/i.test(lib), annule: false, qte, unitaire });
+        if (qte * unitaire !== prixTotal) res.avertissements.push('« ' + lib + ' » : ' + qte + ' x ' + q[2] + ' ne fait pas ' + q[3] + ' : vérifie cette ligne.');
+        precedente = null;
+        continue;
+      }
+    }
     const m = brute.trim().length > MAX_LIGNE ? null : LIGNE.exec(ligne);
     const prix = m ? enCentimes(m[2]) : null;
     const libelle = m ? m[1].trim() : '';
-    if (!m || prix === null || libelle.length > MAX_LIBELLE) { res.ignorees.push(ligne); continue; }
-    res.lignes.push({ libelle, prix, dc: /^DC-/i.test(libelle), annule: false });
+    if (!m || prix === null || libelle.length > MAX_LIBELLE) { res.ignorees.push(ligne); precedente = ligne; continue; }
+    precedente = null;
+    res.lignes.push({ libelle: libelle.replace(/\s*=$/, ''), prix, dc: /^DC-/i.test(libelle), annule: false });
   }
 
   // 2. Séparer remises (négatif avec « % ») et annulations (négatif identique à un article)
@@ -78,9 +96,11 @@ function analyserTicket(texte) {
   for (const l of res.lignes) {
     if (l.dc || l.annule || l.prix <= 0) continue;
     const cle = normaliser(l.libelle);
+    const unite = l.unitaire !== undefined ? l.unitaire : l.prix; // prix d'un exemplaire
+    const exemplaires = l.qte || 1;
     if (!groupes.has(cle)) groupes.set(cle, { libelle: l.libelle, prix: new Map() });
     const g = groupes.get(cle);
-    g.prix.set(l.prix, (g.prix.get(l.prix) || 0) + 1);
+    g.prix.set(unite, (g.prix.get(unite) || 0) + exemplaires);
   }
   for (const g of groupes.values()) {
     let best = null, nb = 0, total = 0;
