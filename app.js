@@ -1,7 +1,7 @@
 'use strict';
 
 // --- Navigation par onglets -------------------------------------------------
-const ECRANS = ['accueil', 'course', 'historique', 'reglages'];
+const ECRANS = ['accueil', 'course', 'historique', 'reglages', 'import'];
 
 function aller(nom) {
   if (!ECRANS.includes(nom)) return;
@@ -9,7 +9,7 @@ function aller(nom) {
     document.getElementById('v-' + e).hidden = (e !== nom);
   }
   for (const b of document.querySelectorAll('.tabs button')) {
-    const actif = b.dataset.go === nom;
+    const actif = b.dataset.go === nom || (nom === 'import' && b.dataset.go === 'reglages');
     b.classList.toggle('on', actif);
     if (actif) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -96,7 +96,7 @@ function libelleSauvegarde(derniere) {
 function majAffichage() {
   const nbH = donnees.habituels.length, nbC = donnees.courses.length;
   const resume = habituels(nbH) + ' · ' + pluriel(nbC, 'course');
-  document.getElementById('compteurs').textContent = (nbH === 0 && nbC === 0) ? 'Aucune donnée pour l\'instant. Les produits et les courses arrivent aux étapes 4 et 5.' : resume;
+  document.getElementById('compteurs').textContent = (nbH === 0 && nbC === 0) ? 'Aucune donnée pour l\'instant. Importe un ticket depuis Réglages pour remplir tes produits habituels.' : resume;
   document.getElementById('contenu').textContent = resume;
 
   const derniere = lireDerniereSauvegarde();
@@ -248,6 +248,144 @@ deuxTaps('effacer', 'Effacer toutes les données', () => {
   majAffichage();
   dire('Toutes les données ont été effacées.');
 });
+
+// ============================================================================
+// Étape 4 : import d'un ticket (l'analyse du texte est dans ticket.js)
+// ============================================================================
+
+let analyse = null;      // résultat de analyserTicket() pour le texte collé
+let lignesImport = [];   // lignes de l'aperçu (avec leur case cochée ou non)
+let confirmeEcart = false; // vrai après un premier tap quand le total ne tombe pas juste
+
+const eur = c => (c / 100).toFixed(2).replace('.', ',') + ' €';
+
+// Crée un élément avec du texte (textContent : jamais de HTML venant du ticket)
+function el(tag, classe, texte) {
+  const e = document.createElement(tag);
+  if (classe) e.className = classe;
+  if (texte !== undefined) e.textContent = texte;
+  return e;
+}
+
+// Date saisie, ou null si elle est invalide ou dans le futur (recalculée à chaque appel : valable après minuit)
+function dateImport() {
+  const v = document.getElementById('imp-date').value;
+  return dateValide(v) && v <= dateDuJour() ? v : null;
+}
+
+const LIBELLES_ETAT = {
+  nouveau: 'Nouveau',
+  identique: 'Déjà connu, prix identique',
+  rafraichir: 'Déjà connu, prix identique (date du prix mise à jour)',
+  change: 'Déjà connu, prix modifié',
+  ancien: 'Ticket plus ancien que le prix connu : ignoré'
+};
+
+function rendreApercu() {
+  const date = dateImport();
+  const liste = document.getElementById('imp-liste');
+  liste.replaceChildren();
+  // Les cases sont recalculées si la date change (un ticket plus ancien ne doit pas écraser un prix plus récent)
+  lignesImport = comparer(analyse.produits, donnees.habituels, date || '9999-12-31');
+  if (lignesImport.length === 0) liste.append(el('div', 'vide', 'Aucun produit trouvé dans ce texte.'));
+  lignesImport.forEach((l, i) => {
+    const ligne = el('label', 'ligne-imp');
+    const case_ = document.createElement('input');
+    case_.type = 'checkbox';
+    case_.checked = l.coche;
+    case_.disabled = !l.cochable;
+    case_.addEventListener('change', () => { l.coche = case_.checked; majBoutonAjout(); });
+    const n = el('div', 'n');
+    n.append(el('div', 't', l.libelle));
+    let detail = LIBELLES_ETAT[l.etat === 'identique' && l.rafraichir ? 'rafraichir' : l.etat];
+    if (l.etat === 'change' || l.etat === 'ancien') detail += ' (avant : ' + eur(l.ancienPrix) + ')';
+    if (l.plusieursPrix) detail += ' · plusieurs prix sur ce ticket, le plus fréquent est retenu';
+    n.append(el('div', 'sub', detail));
+    ligne.append(case_, n, el('div', 'p', eur(l.prix)));
+    liste.append(ligne);
+  });
+  majBoutonAjout();
+}
+
+function majBoutonAjout() {
+  const n = lignesImport.filter(l => l.coche && l.cochable).length;
+  const b = document.getElementById('imp-ajouter');
+  b.disabled = n === 0 || dateImport() === null;
+  const faux = analyse && analyse.ecart !== 0;
+  b.textContent = n === 0 ? 'Rien à ajouter' : (confirmeEcart ? 'Toucher encore pour ajouter malgré l\'écart' : (faux ? 'Ajouter ' + n + ' ligne(s) malgré l\'écart' : 'Valider ' + n + (n > 1 ? ' lignes' : ' ligne')));
+  b.style.opacity = b.disabled ? '.5' : '';
+}
+
+function analyserImport() {
+  const date = dateImport();
+  if (!date) { dire('Choisis une date de ticket valide (pas dans le futur).'); return; }
+  const texte = document.getElementById('imp-texte').value;
+  if (!texte.trim()) { dire('Colle d\'abord le texte du ticket.'); return; }
+  analyse = analyserTicket(texte);
+  confirmeEcart = false;
+  dire('');
+
+  const controle = document.getElementById('imp-controle');
+  controle.replaceChildren();
+  const r1 = el('div', 'row'), n1 = el('div', 'n');
+  n1.append(el('div', 't', 'Contrôle du total'));
+  if (analyse.total === null) {
+    n1.append(el('div', 'sub', analyse.avertissements.join(' ') || 'Total introuvable.'));
+    r1.append(n1, el('span', 'ko-txt', 'Impossible'));
+  } else if (analyse.ecart === 0) {
+    n1.append(el('div', 'sub', 'Articles et remises = ' + eur(analyse.total) + ' (MONTANT DU).'));
+    r1.append(n1, el('span', 'ok-txt', 'OK'));
+  } else {
+    n1.append(el('div', 'sub', 'Articles et remises = ' + eur(analyse.somme) + ' mais MONTANT DU = ' + eur(analyse.total) + ' (écart ' + eur(analyse.ecart) + '). Une ligne a sans doute été mal lue : vérifie avant d\'ajouter.'));
+    r1.append(n1, el('span', 'ko-txt', 'Écart'));
+  }
+  controle.append(r1);
+  const r2 = el('div', 'row'), n2 = el('div', 'n');
+  const nbDC = analyse.lignes.filter(l => l.dc).length, nbAnn = analyse.lignes.filter(l => l.annule && l.prix > 0).length;
+  n2.append(el('div', 't', 'Lecture'));
+  n2.append(el('div', 'sub', analyse.lignes.length + ' lignes, ' + analyse.remises.length + ' remises, ' + nbAnn + ' annulation(s), ' + nbDC + ' ligne(s) DC- exclue(s) des habituels.'));
+  r2.append(n2);
+  controle.append(r2);
+
+  const ign = document.getElementById('imp-ignorees');
+  ign.hidden = analyse.ignorees.length === 0;
+  document.getElementById('imp-ignorees-texte').textContent = analyse.ignorees.join('\n');
+  document.getElementById('imp-ignorees-texte').style.whiteSpace = 'pre-line';
+
+  document.getElementById('imp-resultat').hidden = false;
+  rendreApercu();
+  document.getElementById('imp-resultat').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function ajouterImport() {
+  const date = dateImport();
+  if (!date) { dire('La date du ticket est invalide ou dans le futur.'); return; }
+  if (!analyse) return;
+  // Total qui ne tombe pas juste : un deuxième tap est nécessaire (une ligne a peut-être été mal lue)
+  if (analyse.ecart !== 0 && !confirmeEcart) { confirmeEcart = true; majBoutonAjout(); return; }
+  const modifiees = appliquer(donnees.habituels, lignesImport, date);
+  // Le contrôle strict de donnees.js revérifie tout avant d'enregistrer
+  const propre = valider({ version: 2, habituels: modifiees, courses: donnees.courses });
+  if (!propre) { dire('Ajout impossible : les données obtenues ne sont pas valides. Tes données actuelles sont inchangées.'); return; }
+  const nbNouveaux = lignesImport.filter(l => l.coche && l.etat === 'nouveau').length;
+  const nbPrix = lignesImport.filter(l => l.coche && l.etat === 'change').length;
+  const nbDates = lignesImport.filter(l => l.coche && l.etat === 'identique').length;
+  if (!copieDeSecours()) { dire('Ajout impossible : la copie de secours n\'a pas pu être faite. Tes données actuelles sont inchangées.'); return; }
+  if (!enregistrerDonnees(propre)) { dire('Ajout impossible : enregistrement refusé par Safari. Tes données actuelles sont inchangées.'); return; }
+  donnees = propre;
+  majAffichage();
+  document.getElementById('imp-resultat').hidden = true;
+  document.getElementById('imp-texte').value = '';
+  analyse = null;
+  lignesImport = [];
+  confirmeEcart = false;
+  dire(nbNouveaux + ' produit(s) ajouté(s), ' + nbPrix + ' prix mis à jour, ' + nbDates + ' date(s) rafraîchie(s). Pense à sauvegarder dans Réglages.');
+}
+
+document.getElementById('imp-date').value = dateDuJour();
+document.getElementById('imp-analyser').addEventListener('click', analyserImport);
+document.getElementById('imp-ajouter').addEventListener('click', ajouterImport);
+document.getElementById('imp-date').addEventListener('change', () => { confirmeEcart = false; if (analyse) rendreApercu(); });
 
 // Au retour au premier plan (app de l'écran d'accueil reprise sans rechargement), on recalcule le rappel
 document.addEventListener('visibilitychange', () => { if (!document.hidden) majAffichage(); });

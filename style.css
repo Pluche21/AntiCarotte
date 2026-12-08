@@ -69,3 +69,17 @@ p.sub { margin: 0 6px 10px; }
 .banner .btns { display: flex; gap: 8px; }
 .banner .btns .btn { margin: 10px 0 8px; }
 .msg { min-height: 1.4em; margin: 6px 6px 0; }
+
+/* --- Étape 4 : import de ticket --- */
+.champ { display: block; font-size: 13px; font-weight: 600; color: var(--sub); margin: 14px 6px 6px; }
+.saisie { width: 100%; border: 0; border-radius: 14px; background: var(--card); color: var(--txt); font: inherit; padding: 12px 14px; box-shadow: var(--shadow); }
+textarea.saisie { font-size: 16px; resize: vertical; min-height: 140px; margin-bottom: 14px; } /* 16 px minimum : sinon Safari zoome à la saisie */
+input.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
+.ligne-imp { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ligne-imp:last-child { border: 0; }
+.ligne-imp input { width: 24px; height: 24px; flex: none; accent-color: var(--acc); }
+.ligne-imp .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ligne-imp .p { font-weight: 700; white-space: nowrap; }
+.ok-txt { color: var(--acc); font-weight: 700; }
+.ko-txt { color: #d70015; font-weight: 700; }
+@media (prefers-color-scheme: dark) { .ko-txt { color: #ff6961; } }

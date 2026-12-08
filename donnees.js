@@ -68,7 +68,11 @@ function validerHabituel(h) {
   if (unite !== 'piece' && unite !== 'kg') return null;
   const rayon = h.rayon === undefined ? '' : h.rayon;
   if (!estTexte(rayon, 100)) return null;
-  return { id: h.id, nom: h.nom, libelles_ticket: libelles.slice(), unite, rayon, prix_rayon: h.prix_rayon };
+  // prix_date (facultatif) : date du ticket d'où vient le prix. Sert à garder le prix du ticket le plus récent.
+  if (h.prix_date !== undefined && h.prix_date !== null && !dateValide(h.prix_date)) return null;
+  const sortie = { id: h.id, nom: h.nom, libelles_ticket: libelles.slice(), unite, rayon, prix_rayon: h.prix_rayon };
+  if (typeof h.prix_date === 'string') sortie.prix_date = h.prix_date;
+  return sortie;
 }
 
 function validerPromo(p) {

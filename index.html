@@ -51,6 +51,28 @@
     <div class="vide">L'historique arrive à l'étape 11.</div>
   </section>
 
+  <section id="v-import" hidden>
+    <h1>Importer un ticket</h1>
+    <p class="sub">Colle le texte de ton e-ticket, depuis la première ligne jusqu'à la ligne « MONTANT DU » (inutile d'aller plus loin). Les produits trouvés iront dans tes produits habituels.</p>
+    <label class="champ" for="imp-date">Date du ticket</label>
+    <input type="date" id="imp-date" class="saisie">
+    <label class="champ" for="imp-texte">Texte du ticket</label>
+    <textarea id="imp-texte" class="saisie" rows="9" maxlength="200000" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Colle ici le texte du ticket"></textarea>
+    <button type="button" class="big" id="imp-analyser">Analyser</button>
+    <div class="msg sub" role="status" aria-live="polite"></div>
+    <div id="imp-resultat" hidden>
+      <div class="card" id="imp-controle"></div>
+      <h2>Produits trouvés</h2>
+      <div class="card" id="imp-liste"></div>
+      <div id="imp-ignorees" hidden>
+        <h2>Lignes non reconnues (ignorées)</h2>
+        <div class="card"><div class="sub" id="imp-ignorees-texte"></div></div>
+      </div>
+      <button type="button" class="big" id="imp-ajouter">Ajouter</button>
+    </div>
+    <button type="button" class="btn" data-go="reglages">Retour aux réglages</button>
+  </section>
+
   <section id="v-reglages" hidden>
     <h1>Réglages</h1>
     <div class="card">
@@ -64,6 +86,7 @@
       <div class="row"><div class="n"><div class="t">Dernière sauvegarde</div></div><span class="sub" id="derniere">…</span></div>
       <div class="row"><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
     </div>
+    <button type="button" class="big" data-go="import">Importer un ticket de caisse</button>
     <button type="button" class="big" id="sauvegarder">Sauvegarder</button>
     <button type="button" class="btn" id="restaurer">Restaurer une sauvegarde</button>
     <input id="fichier" type="file" hidden>
@@ -92,6 +115,7 @@
 </nav>
 
 <script src="donnees.js"></script>
+<script src="ticket.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
