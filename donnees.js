@@ -129,6 +129,7 @@ function validerCourse(c) {
 // Renvoie une copie propre, ou null si quoi que ce soit est invalide.
 // « Liste blanche » : seuls les champs connus sont recopiés, tout le reste est jeté.
 // Un fichier de l'étape 1 (habituels simples, sans « courses ») reste accepté.
+// Étape 6 : « course_en_cours » (facultatif) est la course en cours de saisie.
 function valider(d) {
   if (!d || typeof d !== 'object' || d.version !== 2 || !Array.isArray(d.habituels)) return null;
   const courses = d.courses === undefined ? [] : d.courses;
@@ -149,7 +150,16 @@ function valider(d) {
     if (!v.panier.every(l => ids.has(l.habituel_id))) return null;
     sortieCourses.push(v);
   }
-  return { version: 2, habituels, courses: sortieCourses };
+  // Course en cours de saisie (facultative) : même forme qu'une course, sans ticket
+  let enCours = null;
+  if (d.course_en_cours !== undefined && d.course_en_cours !== null) {
+    const v = validerCourse(d.course_en_cours);
+    if (!v || !v.panier.every(l => ids.has(l.habituel_id))) return null;
+    enCours = { date: v.date, panier: v.panier };
+  }
+  const sortie = { version: 2, habituels, courses: sortieCourses };
+  if (enCours) sortie.course_en_cours = enCours;
+  return sortie;
 }
 
 // Lecture protégée : si le contenu est illisible, on repart de zéro mais on garde l'ancien texte

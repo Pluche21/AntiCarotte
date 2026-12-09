@@ -90,8 +90,10 @@ function modifierHabituel(habituels, id, champs, aujourdhui) {
 }
 
 // Supprime un produit, sauf s'il apparaît dans une course (la course pointerait vers rien).
-function supprimerHabituel(habituels, courses, id) {
+// enCours (facultatif) = course en cours de saisie, à protéger de la même façon.
+function supprimerHabituel(habituels, courses, id, enCours) {
   if (!habituels.some(x => x.id === id)) return { ok: false, erreur: 'Produit introuvable.' };
+  if (enCours && enCours.panier.some(l => l.habituel_id === id)) return { ok: false, erreur: 'Impossible : ce produit est dans la course en cours.' };
   const n = courses.filter(c => c.panier.some(l => l.habituel_id === id)).length;
   if (n > 0) return { ok: false, erreur: 'Impossible : ce produit est dans ' + n + (n > 1 ? ' courses.' : ' course.') };
   return { ok: true, habituels: habituels.filter(x => x.id !== id) };

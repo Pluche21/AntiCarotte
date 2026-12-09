@@ -37,13 +37,54 @@
       <button type="button" class="btn" id="rappel-bouton">Sauvegarder maintenant</button>
       <div class="msg sub" role="status" aria-live="polite"></div>
     </div>
-    <button class="big" data-go="course">＋&nbsp;Nouvelle course</button>
+    <button class="big" id="accueil-course" data-go="course">＋&nbsp;Nouvelle course</button>
     <div class="vide" id="compteurs">…</div>
   </section>
 
   <section id="v-course" hidden>
     <h1>Course</h1>
-    <div class="vide">La saisie des produits arrive à l'étape 5.</div>
+    <div class="total">
+      <div><small id="crs-date">Nouvelle course</small><b id="crs-total">0,00 €</b><small>Total attendu</small></div>
+      <div class="r"><small>Articles</small><b id="crs-nb">0</b></div>
+    </div>
+    <div id="crs-liste"></div>
+    <div class="msg sub" role="status" aria-live="polite"></div>
+    <button type="button" class="big" id="crs-terminer">Terminer la course</button>
+    <button type="button" class="btn danger" id="crs-abandonner">Abandonner cette course</button>
+
+    <!-- Barre de saisie collée au-dessus des onglets -->
+    <form class="barre" id="crs-form" autocomplete="off">
+      <div class="sug" id="crs-sug"></div>
+      <div class="barre-ligne">
+        <input type="text" id="crs-saisie" class="saisie" maxlength="300" enterkeyhint="done" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="Produit à ajouter" placeholder="Pâtes 1,98 · Pâtes 2x1,98 · … (50% sur le 2eme)">
+        <button type="submit" class="ajout" aria-label="Ajouter à la course">Ajouter</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="v-ligne" hidden>
+    <h1 id="lig-titre">Modifier la ligne</h1>
+    <p class="sub" id="lig-nom"></p>
+    <label class="champ" for="lig-prix">Prix en rayon (€, par pièce ou par kilo)</label>
+    <input type="text" id="lig-prix" class="saisie" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="1,98">
+    <label class="champ" for="lig-qte" id="lig-qte-label">Quantité</label>
+    <input type="text" id="lig-qte" class="saisie" inputmode="decimal" maxlength="8" autocomplete="off">
+    <label class="champ" for="lig-promo">Promo</label>
+    <select id="lig-promo" class="saisie">
+      <option value="none">Aucune</option>
+      <option value="2eme_remise">2e à -X %</option>
+      <option value="remise_pct">Remise immédiate -X %</option>
+    </select>
+    <div id="lig-pct-bloc" hidden>
+      <label class="champ" for="lig-pct">Pourcentage (%)</label>
+      <input type="text" id="lig-pct" class="saisie" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="50">
+    </div>
+    <label class="coche"><input type="checkbox" id="lig-dlc"><span>DLC courte (prix du paquet, il ne change pas le prix habituel)</span></label>
+    <p class="sub" id="lig-info"></p>
+    <button type="button" class="big" id="lig-enregistrer">Enregistrer</button>
+    <button type="button" class="btn" id="lig-annuler">Annuler</button>
+    <button type="button" class="btn danger" id="lig-supprimer">Supprimer cette ligne</button>
+    <div class="msg sub" role="status" aria-live="polite"></div>
   </section>
 
   <section id="v-historique" hidden>
@@ -146,6 +187,7 @@
 <script src="donnees.js"></script>
 <script src="ticket.js"></script>
 <script src="habituels.js"></script>
+<script src="course.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 'use strict';
 
 // --- Navigation par onglets -------------------------------------------------
-const ECRANS = ['accueil', 'course', 'historique', 'reglages', 'import', 'habituels', 'fiche'];
+const ECRANS = ['accueil', 'course', 'historique', 'reglages', 'import', 'habituels', 'fiche', 'ligne'];
 
 function aller(nom) {
   if (!ECRANS.includes(nom)) return;
@@ -9,7 +9,7 @@ function aller(nom) {
     document.getElementById('v-' + e).hidden = (e !== nom);
   }
   for (const b of document.querySelectorAll('.tabs button')) {
-    const actif = b.dataset.go === nom || (['import', 'habituels', 'fiche'].includes(nom) && b.dataset.go === 'reglages');
+    const actif = b.dataset.go === nom || (['import', 'habituels', 'fiche'].includes(nom) && b.dataset.go === 'reglages') || (nom === 'ligne' && b.dataset.go === 'course');
     b.classList.toggle('on', actif);
     if (actif) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -96,7 +96,9 @@ function libelleSauvegarde(derniere) {
 function majAffichage() {
   const nbH = donnees.habituels.length, nbC = donnees.courses.length;
   const resume = habituels(nbH) + ' · ' + pluriel(nbC, 'course');
-  document.getElementById('compteurs').textContent = (nbH === 0 && nbC === 0) ? 'Aucune donnée pour l\'instant. Importe un ticket depuis Réglages pour remplir tes produits habituels.' : resume;
+  const enCours = donnees.course_en_cours;
+  document.getElementById('compteurs').textContent = (nbH === 0 && nbC === 0 && !enCours) ? 'Aucune donnée pour l\'instant. Importe un ticket depuis Réglages pour remplir tes produits habituels.' : resume + (enCours ? ' · course en cours (' + pluriel(nbArticles(enCours.panier), 'article') + ')' : '');
+  document.getElementById('accueil-course').textContent = enCours ? 'Reprendre la course en cours' : '＋\u00a0Nouvelle course';
   document.getElementById('contenu').textContent = resume;
 
   const derniere = lireDerniereSauvegarde();
@@ -114,6 +116,7 @@ function majAffichage() {
   const st = document.getElementById('st-stockage');
   st.textContent = stockageProtege === null ? 'Inconnu' : (stockageProtege ? 'Protégé' : 'Non protégé');
   st.classList.toggle('ok', stockageProtege === true);
+  rendreCourse(); // l'écran Course dépend des données (restauration, import, etc.)
 }
 
 // Demande à Safari de protéger nos données contre l'effacement automatique (pas garanti : d'où la sauvegarde)
@@ -365,7 +368,7 @@ function ajouterImport() {
   if (analyse.ecart !== 0 && !confirmeEcart) { confirmeEcart = true; majBoutonAjout(); return; }
   const modifiees = appliquer(donnees.habituels, lignesImport, date);
   // Le contrôle strict de donnees.js revérifie tout avant d'enregistrer
-  const propre = valider({ version: 2, habituels: modifiees, courses: donnees.courses });
+  const propre = valider({ ...donnees, habituels: modifiees });
   if (!propre) { dire('Ajout impossible : les données obtenues ne sont pas valides. Tes données actuelles sont inchangées.'); return; }
   const nbNouveaux = lignesImport.filter(l => l.coche && l.etat === 'nouveau').length;
   const nbPrix = lignesImport.filter(l => l.coche && l.etat === 'change').length;
@@ -448,7 +451,7 @@ document.getElementById('fiche-enregistrer').addEventListener('click', () => {
   }, dateDuJour());
   if (!res.ok) { dire(res.erreur); return; }
   // Contrôle strict avant d'écrire, puis copie de secours (même principe qu'à l'import)
-  const propre = valider({ version: 2, habituels: res.habituels, courses: donnees.courses });
+  const propre = valider({ ...donnees, habituels: res.habituels });
   if (!propre) { dire('Enregistrement impossible : données invalides. Rien n\'a changé.'); return; }
   if (!copieDeSecours() || !enregistrerDonnees(propre)) { dire('Enregistrement refusé par Safari. Rien n\'a changé.'); return; }
   const nom = propre.habituels.find(x => x.id === ficheId).nom;
@@ -476,15 +479,274 @@ document.getElementById('fiche-supprimer').addEventListener('click', () => {
     return;
   }
   desarmerSuppression();
-  const res = supprimerHabituel(donnees.habituels, donnees.courses, ficheId);
+  const res = supprimerHabituel(donnees.habituels, donnees.courses, ficheId, donnees.course_en_cours);
   if (!res.ok) { dire(res.erreur); return; }
-  const propre = valider({ version: 2, habituels: res.habituels, courses: donnees.courses });
+  const propre = valider({ ...donnees, habituels: res.habituels });
   if (!propre) { dire('Suppression impossible : données invalides. Rien n\'a changé.'); return; }
   if (!copieDeSecours() || !enregistrerDonnees(propre)) { dire('Suppression refusée par Safari. Rien n\'a changé.'); return; }
   donnees = propre;
   majAffichage();
   retourListe();
   dire('Produit supprimé. Pense à sauvegarder dans Réglages.');
+});
+
+
+// ============================================================================
+// Étape 6 : saisie d'une course (la logique est dans course.js)
+// ============================================================================
+
+let ligneIndex = null;      // index de la ligne ouverte dans la feuille, ou null
+let nouveauProduit = null;  // saisie d'un produit inconnu en attente de son prix, ou null
+let ligneArmee = null;      // ligne dont la suppression a été armée (1er tap)
+let minuteurLigne = null;
+
+// « 2026-12-09 » -> « 9 décembre »
+function dateLongue(s) {
+  const [a, m, j] = s.split('-').map(Number);
+  return new Date(a, m - 1, j).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+}
+const texteQte = q => String(q).replace('.', ',');
+
+// Écrit les nouvelles données (contrôle strict avant). Pas de copie de secours ici : elle est réservée aux
+// remplacements massifs (restauration, import) et serait écrasée à chaque article ajouté.
+function enregistrerCourse(nouvelles) {
+  const propre = valider(nouvelles);
+  if (!propre) { dire('Enregistrement impossible : données invalides. Rien n\'a changé.'); return false; }
+  if (!enregistrerDonnees(propre)) { dire('Enregistrement refusé par Safari. Rien n\'a changé.'); return false; }
+  donnees = propre;
+  majAffichage();
+  return true;
+}
+
+function rendreCourse() {
+  const c = donnees.course_en_cours;
+  const panier = c ? c.panier : [];
+  document.getElementById('crs-date').textContent = c ? 'Course du ' + dateLongue(c.date) : 'Nouvelle course';
+  document.getElementById('crs-total').textContent = eur(totalCourse(panier));
+  document.getElementById('crs-nb').textContent = texteQte(nbArticles(panier));
+  document.getElementById('crs-terminer').hidden = panier.length === 0;
+  document.getElementById('crs-abandonner').hidden = panier.length === 0;
+  const zone = document.getElementById('crs-liste');
+  zone.replaceChildren();
+  if (panier.length === 0) {
+    zone.append(el('div', 'vide', donnees.habituels.length === 0
+      ? 'Aucun produit habituel pour l\'instant. Tu peux quand même taper un produit avec son prix : il sera créé.'
+      : 'Aucun article. Tape un produit en bas, par exemple « Pâtes 1,98 ».'));
+    majSuggestions();
+    return;
+  }
+  const carte = el('div', 'card');
+  panier.forEach((l, i) => {
+    const h = donnees.habituels.find(x => x.id === l.habituel_id);
+    const nom = h ? h.nom : '?';
+    const kg = h && h.unite === 'kg';
+    const ligne = el('div', 'ligne-c');
+    const corps = el('button', 'corps');
+    corps.type = 'button';
+    corps.setAttribute('aria-label', 'Modifier ' + nom);
+    corps.append(el('div', 't', nom));
+    corps.append(el('div', 'sub', eur(l.prix_rayon) + (kg ? '/kg' : ' l\'unité')));
+    if (l.promo) corps.append(el('span', 'tag', etiquettePromo(l.promo) + ' · -' + eur(remiseLigne(l))));
+    if (l.dlc_courte) corps.append(el('span', 'tag dlc', 'DLC courte'));
+    corps.addEventListener('click', () => ouvrirLigne(i));
+    const droite = el('div', 'droite');
+    droite.append(el('div', 'mnt', eur(totalLigne(l))));
+    const pas = el('div', 'step');
+    const moins = el('button', '', '−'), plus = el('button', '', '+');
+    moins.type = plus.type = 'button';
+    moins.setAttribute('aria-label', 'Diminuer la quantité de ' + nom);
+    plus.setAttribute('aria-label', 'Augmenter la quantité de ' + nom);
+    moins.addEventListener('click', () => bougerQte(i, -1));
+    plus.addEventListener('click', () => bougerQte(i, 1));
+    pas.append(moins, el('span', '', texteQte(l.qte)), plus);
+    droite.append(pas);
+    ligne.append(corps, droite);
+    carte.append(ligne);
+  });
+  zone.append(carte);
+  majSuggestions();
+}
+
+function bougerQte(i, sens) {
+  const res = changerQte(donnees, i, sens);
+  if (!res.ok) { if (res.erreur) dire(res.erreur); return; }
+  enregistrerCourse(res.donnees);
+}
+
+// --- Barre de saisie et suggestions ---
+function majSuggestions() {
+  const zone = document.getElementById('crs-sug');
+  zone.replaceChildren();
+  const texte = document.getElementById('crs-saisie').value;
+  const nom = nomPartiel(texte);
+  if (!nom) return;
+  const ajouterPastille = (libelle, action, classe) => {
+    const b = el('button', 'pastille' + (classe ? ' ' + classe : ''), libelle);
+    b.type = 'button';
+    b.addEventListener('mousedown', e => e.preventDefault()); // garde le clavier ouvert
+    b.addEventListener('click', action);
+    zone.append(b);
+  };
+  for (const h of suggestions(donnees.habituels, texte, 8)) {
+    ajouterPastille(h.nom + ' · ' + eur(h.prix_rayon), () => soumettre(h, false));
+  }
+  if (!trouverExact(donnees.habituels, nom)) ajouterPastille('＋ Créer « ' + nom + ' »', () => soumettre(null, true), 'creer');
+}
+
+function soumettre(h, creer) {
+  const saisie = document.getElementById('crs-saisie');
+  const lect = lireSaisie(saisie.value);
+  if (!lect.ok) { dire(lect.erreur); return; }
+  if (!h && !creer) {
+    h = trouverExact(donnees.habituels, lect.nom);
+    if (!h) {
+      if (suggestions(donnees.habituels, saisie.value, 1).length > 0) {
+        dire('« ' + lect.nom + ' » n\'est pas dans tes habituels : touche une suggestion, ou « Créer ».');
+        return;
+      }
+      creer = true;
+    }
+  }
+  let res, nomAjoute, avant = null;
+  if (h) {
+    avant = h.prix_rayon;
+    res = ajouterProduit(donnees, h.id, lect, dateDuJour());
+    nomAjoute = h.nom;
+  } else {
+    if (lect.prix === null) { ouvrirLigneNouveau(lect); return; } // pas de prix : on le demande
+    res = creerEtAjouter(donnees, lect, dateDuJour());
+    nomAjoute = lect.nom.charAt(0).toUpperCase() + lect.nom.slice(1);
+  }
+  if (!res.ok) { dire(res.erreur); return; }
+  if (!enregistrerCourse(res.donnees)) return;
+  saisie.value = '';
+  majSuggestions();
+  let msg = '« ' + nomAjoute + ' » ajouté.';
+  if (h && lect.prix !== null && lect.prix !== avant && !lect.dlc) msg += ' Prix habituel mis à jour (' + eur(avant) + ' → ' + eur(lect.prix) + ').';
+  if (!h) msg += ' Nouveau produit créé dans tes habituels.';
+  if (lect.carte) msg += ' Avantage carte ignoré (crédit de fidélité, hors V1).';
+  dire(msg);
+}
+
+document.getElementById('crs-form').addEventListener('submit', e => { e.preventDefault(); soumettre(null, false); });
+document.getElementById('crs-saisie').addEventListener('input', () => { dire(''); majSuggestions(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-go="course"]')) rendreCourse(); });
+
+// --- Feuille d'une ligne (modification) ou d'un nouveau produit sans prix ---
+function remplirChampsLigne(prix, qte, promo, dlc) {
+  document.getElementById('lig-prix').value = prix;
+  document.getElementById('lig-qte').value = texteQte(qte);
+  document.getElementById('lig-promo').value = promo ? promo.type : 'none';
+  document.getElementById('lig-pct').value = promo ? String(promo.pct) : '';
+  document.getElementById('lig-dlc').checked = dlc;
+  document.getElementById('lig-pct-bloc').hidden = !promo;
+}
+
+function ouvrirLigne(i) {
+  const l = donnees.course_en_cours && donnees.course_en_cours.panier[i];
+  if (!l) return;
+  const h = donnees.habituels.find(x => x.id === l.habituel_id);
+  desarmerLigne();
+  ligneIndex = i;
+  nouveauProduit = null;
+  document.getElementById('lig-titre').textContent = 'Modifier la ligne';
+  document.getElementById('lig-nom').textContent = h ? h.nom + (h.unite === 'kg' ? ' (au kilo)' : '') : '';
+  remplirChampsLigne(centimesEnTexte(l.prix_rayon), l.qte, l.promo, l.dlc_courte);
+  document.getElementById('lig-info').textContent = h
+    ? 'Prix habituel : ' + eur(h.prix_rayon) + (h.prix_date ? ' (daté du ' + h.prix_date + ')' : '') + '. Si tu changes le prix ici, il sera mis à jour dans tes habituels, sauf pour une DLC courte.'
+    : '';
+  document.getElementById('lig-enregistrer').textContent = 'Enregistrer';
+  document.getElementById('lig-supprimer').hidden = false;
+  aller('ligne');
+}
+
+function ouvrirLigneNouveau(lect) {
+  desarmerLigne();
+  ligneIndex = null;
+  nouveauProduit = lect;
+  document.getElementById('lig-titre').textContent = 'Nouveau produit';
+  document.getElementById('lig-nom').textContent = lect.nom.charAt(0).toUpperCase() + lect.nom.slice(1);
+  remplirChampsLigne('', lect.qte === null ? 1 : lect.qte, lect.promo, lect.dlc);
+  document.getElementById('lig-info').textContent = 'Ce produit n\'est pas dans tes habituels et tu n\'as pas donné de prix : indique-le. Il sera ajouté à tes habituels (pièce, sans rayon : tu pourras le compléter dans Réglages).';
+  document.getElementById('lig-enregistrer').textContent = 'Ajouter à la course';
+  document.getElementById('lig-supprimer').hidden = true;
+  aller('ligne');
+  document.getElementById('lig-prix').focus();
+}
+
+function fermerLigne() {
+  desarmerLigne();
+  ligneIndex = null;
+  nouveauProduit = null;
+  aller('course');
+}
+
+document.getElementById('lig-promo').addEventListener('change', e => {
+  const actif = e.target.value !== 'none';
+  document.getElementById('lig-pct-bloc').hidden = !actif;
+  const pct = document.getElementById('lig-pct');
+  if (actif && !pct.value) pct.value = '50';
+});
+document.getElementById('lig-annuler').addEventListener('click', fermerLigne);
+
+document.getElementById('lig-enregistrer').addEventListener('click', () => {
+  const champs = {
+    prix: document.getElementById('lig-prix').value,
+    qte: document.getElementById('lig-qte').value,
+    promo: document.getElementById('lig-promo').value,
+    pct: document.getElementById('lig-pct').value,
+    dlc: document.getElementById('lig-dlc').checked
+  };
+  let res;
+  if (nouveauProduit) {
+    const lu = lireChamps(champs);
+    if (!lu.ok) { dire(lu.erreur); return; }
+    res = creerEtAjouter(donnees, { ...nouveauProduit, prix: lu.prix, qte: lu.qte, promo: lu.promo, dlc: lu.dlc }, dateDuJour());
+  } else if (ligneIndex !== null) {
+    res = modifierLigne(donnees, ligneIndex, champs, dateDuJour());
+  } else return;
+  if (!res.ok) { dire(res.erreur); return; }
+  const etaitNouveau = nouveauProduit !== null;
+  if (!enregistrerCourse(res.donnees)) return;
+  if (etaitNouveau) document.getElementById('crs-saisie').value = '';
+  fermerLigne();
+  dire(etaitNouveau ? 'Produit ajouté à la course et à tes habituels.' : 'Ligne enregistrée.');
+});
+
+// Suppression d'une ligne « deux taps », armée POUR CETTE LIGNE seulement (comme pour la fiche d'un produit)
+function desarmerLigne() {
+  clearTimeout(minuteurLigne);
+  ligneArmee = null;
+  document.getElementById('lig-supprimer').textContent = 'Supprimer cette ligne';
+}
+document.getElementById('lig-supprimer').addEventListener('click', () => {
+  if (ligneIndex === null) return;
+  if (ligneArmee !== ligneIndex) {
+    desarmerLigne();
+    ligneArmee = ligneIndex;
+    document.getElementById('lig-supprimer').textContent = 'Toucher encore pour confirmer';
+    minuteurLigne = setTimeout(desarmerLigne, 4000);
+    return;
+  }
+  desarmerLigne();
+  const res = supprimerLigne(donnees, ligneIndex);
+  if (!res.ok) { dire(res.erreur); return; }
+  if (!enregistrerCourse(res.donnees)) return;
+  fermerLigne();
+  dire('Ligne supprimée.');
+});
+
+// Fin ou abandon de la course (boutons « deux taps »)
+deuxTaps('crs-terminer', 'Terminer la course', () => {
+  const c = donnees.course_en_cours;
+  const res = terminerCourse(donnees);
+  if (!res.ok) { dire(res.erreur); return; }
+  const nb = nbArticles(c.panier), total = totalCourse(c.panier);
+  if (enregistrerCourse(res.donnees)) dire('Course enregistrée : ' + pluriel(nb, 'article') + ', ' + eur(total) + '. Pense à sauvegarder dans Réglages.');
+});
+deuxTaps('crs-abandonner', 'Abandonner cette course', () => {
+  if (!enregistrerCourse(abandonnerCourse(donnees).donnees)) return;
+  dire('Course abandonnée.');
 });
 
 // Au retour au premier plan (app de l'écran d'accueil reprise sans rechargement), on recalcule le rappel
