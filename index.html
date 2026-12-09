@@ -73,6 +73,34 @@
     <button type="button" class="btn" data-go="reglages">Retour aux réglages</button>
   </section>
 
+  <section id="v-habituels" hidden>
+    <h1>Produits habituels</h1>
+    <label class="champ" for="hab-recherche">Rechercher (nom ou rayon)</label>
+    <input type="search" id="hab-recherche" class="saisie" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="100" placeholder="Rechercher">
+    <div class="msg sub" role="status" aria-live="polite"></div>
+    <div id="hab-liste"></div>
+    <button type="button" class="btn" data-go="reglages">Retour aux réglages</button>
+  </section>
+
+  <section id="v-fiche" hidden>
+    <h1>Modifier le produit</h1>
+    <label class="champ" for="fiche-nom">Nom</label>
+    <input type="text" id="fiche-nom" class="saisie" maxlength="200" autocapitalize="sentences" autocorrect="off" spellcheck="false">
+    <label class="champ" for="fiche-rayon">Rayon (texte libre, suggestions des rayons déjà utilisés)</label>
+    <input type="text" id="fiche-rayon" class="saisie" maxlength="100" list="fiche-rayons" autocapitalize="sentences" autocorrect="off" spellcheck="false">
+    <datalist id="fiche-rayons"></datalist>
+    <label class="champ" for="fiche-unite">Unité</label>
+    <select id="fiche-unite" class="saisie"><option value="piece">Pièce</option><option value="kg">Kilo</option></select>
+    <label class="champ" for="fiche-prix">Prix rayon (en €, par pièce ou par kilo)</label>
+    <input type="text" id="fiche-prix" class="saisie" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="2,49">
+    <p class="sub" id="fiche-prix-info"></p>
+    <div class="card"><div class="row"><div class="n"><div class="t">Libellés reconnus sur le ticket</div><div class="sub" id="fiche-libelles"></div></div></div></div>
+    <button type="button" class="big" id="fiche-enregistrer">Enregistrer</button>
+    <button type="button" class="btn" id="fiche-annuler">Annuler</button>
+    <button type="button" class="btn danger" id="fiche-supprimer">Supprimer ce produit</button>
+    <div class="msg sub" role="status" aria-live="polite"></div>
+  </section>
+
   <section id="v-reglages" hidden>
     <h1>Réglages</h1>
     <div class="card">
@@ -86,6 +114,7 @@
       <div class="row"><div class="n"><div class="t">Dernière sauvegarde</div></div><span class="sub" id="derniere">…</span></div>
       <div class="row"><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
     </div>
+    <button type="button" class="big" data-go="habituels">Gérer mes produits habituels</button>
     <button type="button" class="big" data-go="import">Importer un ticket de caisse</button>
     <button type="button" class="big" id="sauvegarder">Sauvegarder</button>
     <button type="button" class="btn" id="restaurer">Restaurer une sauvegarde</button>
@@ -116,6 +145,7 @@
 
 <script src="donnees.js"></script>
 <script src="ticket.js"></script>
+<script src="habituels.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

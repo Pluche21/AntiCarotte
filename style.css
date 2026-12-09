@@ -83,3 +83,13 @@ input.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 .ok-txt { color: var(--acc); font-weight: 700; }
 .ko-txt { color: #d70015; font-weight: 700; }
 @media (prefers-color-scheme: dark) { .ko-txt { color: #ff6961; } }
+
+/* --- Étape 5 : produits habituels --- */
+.ligne-h { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 0; border-bottom: 1px solid var(--line); min-height: 56px; }
+.ligne-h:last-child { border: 0; }
+.ligne-h .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ligne-h .t { font-weight: 600; }
+.ligne-h .p { font-weight: 700; white-space: nowrap; }
+.ligne-h .fl { color: var(--sub); }
+select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
+#fiche-libelles { overflow-wrap: anywhere; }

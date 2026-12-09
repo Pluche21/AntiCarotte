@@ -1,7 +1,7 @@
 'use strict';
 
 // --- Navigation par onglets -------------------------------------------------
-const ECRANS = ['accueil', 'course', 'historique', 'reglages', 'import'];
+const ECRANS = ['accueil', 'course', 'historique', 'reglages', 'import', 'habituels', 'fiche'];
 
 function aller(nom) {
   if (!ECRANS.includes(nom)) return;
@@ -9,7 +9,7 @@ function aller(nom) {
     document.getElementById('v-' + e).hidden = (e !== nom);
   }
   for (const b of document.querySelectorAll('.tabs button')) {
-    const actif = b.dataset.go === nom || (nom === 'import' && b.dataset.go === 'reglages');
+    const actif = b.dataset.go === nom || (['import', 'habituels', 'fiche'].includes(nom) && b.dataset.go === 'reglages');
     b.classList.toggle('on', actif);
     if (actif) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -386,6 +386,106 @@ document.getElementById('imp-date').value = dateDuJour();
 document.getElementById('imp-analyser').addEventListener('click', analyserImport);
 document.getElementById('imp-ajouter').addEventListener('click', ajouterImport);
 document.getElementById('imp-date').addEventListener('change', () => { confirmeEcart = false; if (analyse) rendreApercu(); });
+
+// ============================================================================
+// Étape 5 : produits habituels (la logique est dans habituels.js)
+// ============================================================================
+
+let ficheId = null; // identifiant du produit ouvert dans la fiche
+
+function rendreHabituels() {
+  const trouves = filtrer(donnees.habituels, document.getElementById('hab-recherche').value);
+  const conteneur = document.getElementById('hab-liste');
+  conteneur.replaceChildren();
+  if (donnees.habituels.length === 0) { conteneur.append(el('div', 'vide', 'Aucun produit pour l\'instant. Importe un ticket depuis Réglages.')); return; }
+  if (trouves.length === 0) { conteneur.append(el('div', 'vide', 'Aucun produit ne correspond.')); return; }
+  conteneur.append(el('div', 'sub', habituels(trouves.length) + (trouves.length < donnees.habituels.length ? ' sur ' + donnees.habituels.length : '')));
+  for (const g of grouperParRayon(trouves)) {
+    conteneur.append(el('h2', '', g.rayon === '' ? 'Sans rayon' : g.rayon));
+    const carte = el('div', 'card');
+    for (const h of g.items) {
+      const ligne = el('button', 'ligne-h');
+      ligne.type = 'button';
+      const n = el('div', 'n');
+      n.append(el('div', 't', h.nom));
+      if (h.unite === 'kg') n.append(el('div', 'sub', 'Au kilo'));
+      ligne.append(n, el('div', 'p', eur(h.prix_rayon) + (h.unite === 'kg' ? '/kg' : '')), el('span', 'fl', '›'));
+      ligne.addEventListener('click', () => ouvrirFiche(h.id));
+      carte.append(ligne);
+    }
+    conteneur.append(carte);
+  }
+}
+
+function ouvrirFiche(id) {
+  const h = donnees.habituels.find(x => x.id === id);
+  if (!h) return;
+  desarmerSuppression();
+  ficheId = id;
+  document.getElementById('fiche-nom').value = h.nom;
+  document.getElementById('fiche-rayon').value = h.rayon;
+  document.getElementById('fiche-unite').value = h.unite;
+  document.getElementById('fiche-prix').value = centimesEnTexte(h.prix_rayon);
+  document.getElementById('fiche-prix-info').textContent = h.prix_date ? 'Prix daté du ' + h.prix_date + '. Si tu le modifies, il sera daté d\'aujourd\'hui.' : 'Prix jamais daté. Si tu le modifies, il sera daté d\'aujourd\'hui.';
+  document.getElementById('fiche-libelles').textContent = h.libelles_ticket.length ? h.libelles_ticket.join(' · ') : 'Aucun (reconnu par son nom)';
+  document.getElementById('fiche-rayons').replaceChildren(...rayonsConnus(donnees.habituels).map(r => { const o = document.createElement('option'); o.value = r; return o; }));
+  aller('fiche');
+}
+
+function retourListe() { desarmerSuppression(); ficheId = null; rendreHabituels(); aller('habituels'); }
+
+document.getElementById('hab-recherche').addEventListener('input', rendreHabituels);
+document.addEventListener('click', e => { if (e.target.closest('[data-go="habituels"]')) rendreHabituels(); });
+document.getElementById('fiche-annuler').addEventListener('click', retourListe);
+
+document.getElementById('fiche-enregistrer').addEventListener('click', () => {
+  if (ficheId === null) return;
+  const res = modifierHabituel(donnees.habituels, ficheId, {
+    nom: document.getElementById('fiche-nom').value,
+    rayon: document.getElementById('fiche-rayon').value,
+    unite: document.getElementById('fiche-unite').value,
+    prix: document.getElementById('fiche-prix').value
+  }, dateDuJour());
+  if (!res.ok) { dire(res.erreur); return; }
+  // Contrôle strict avant d'écrire, puis copie de secours (même principe qu'à l'import)
+  const propre = valider({ version: 2, habituels: res.habituels, courses: donnees.courses });
+  if (!propre) { dire('Enregistrement impossible : données invalides. Rien n\'a changé.'); return; }
+  if (!copieDeSecours() || !enregistrerDonnees(propre)) { dire('Enregistrement refusé par Safari. Rien n\'a changé.'); return; }
+  const nom = propre.habituels.find(x => x.id === ficheId).nom;
+  donnees = propre;
+  majAffichage();
+  retourListe();
+  dire('« ' + nom + ' » enregistré. Pense à sauvegarder dans Réglages.');
+});
+
+// Suppression « deux taps » propre à la fiche : le 1er tap arme la suppression POUR CE PRODUIT (4 s).
+// (deuxTaps() ne convient pas : un tap armé sur une fiche pourrait valoir pour la fiche suivante.)
+let suppressionArmee = null, minuteurSuppression = null;
+function desarmerSuppression() {
+  clearTimeout(minuteurSuppression);
+  suppressionArmee = null;
+  document.getElementById('fiche-supprimer').textContent = 'Supprimer ce produit';
+}
+document.getElementById('fiche-supprimer').addEventListener('click', () => {
+  if (ficheId === null) return;
+  if (suppressionArmee !== ficheId) {
+    desarmerSuppression();
+    suppressionArmee = ficheId;
+    document.getElementById('fiche-supprimer').textContent = 'Toucher encore pour confirmer';
+    minuteurSuppression = setTimeout(desarmerSuppression, 4000);
+    return;
+  }
+  desarmerSuppression();
+  const res = supprimerHabituel(donnees.habituels, donnees.courses, ficheId);
+  if (!res.ok) { dire(res.erreur); return; }
+  const propre = valider({ version: 2, habituels: res.habituels, courses: donnees.courses });
+  if (!propre) { dire('Suppression impossible : données invalides. Rien n\'a changé.'); return; }
+  if (!copieDeSecours() || !enregistrerDonnees(propre)) { dire('Suppression refusée par Safari. Rien n\'a changé.'); return; }
+  donnees = propre;
+  majAffichage();
+  retourListe();
+  dire('Produit supprimé. Pense à sauvegarder dans Réglages.');
+});
 
 // Au retour au premier plan (app de l'écran d'accueil reprise sans rechargement), on recalcule le rappel
 document.addEventListener('visibilitychange', () => { if (!document.hidden) majAffichage(); });
