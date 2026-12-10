@@ -67,19 +67,51 @@ function idDuLibelle(libelle, index, manuel) {
   return index.get(cle) || null;
 }
 
+// Mots (3 lettres ou plus) d'un libellé : « KINDER 4 CONES CLASS » -> KINDER, CONES, CLASS
+const motsDe = t => String(t).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').split(' ').filter(m => m.length >= 3 && !/^\d+$/.test(m));
+// Deux mots se ressemblent s'ils sont égaux ou si l'un commence par l'autre (au moins 4 lettres : KIND. ~ KINDER)
+const memeMot = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+
+// Produit de la course le plus probable pour un libellé du ticket (ou null).
+// Points : 1 par mot en commun avec le nom ou un libellé connu du produit ; +0,5 si le prix est le même.
+// Sans mot commun, un prix identique ne suffit que s'il n'y a qu'un seul candidat à ce prix.
+function proposition(libelle, prix, produits, couverts) {
+  const mots = motsDe(libelle);
+  const notes = [];
+  for (const h of produits) {
+    const miens = [...motsDe(h.nom), ...h.libelles_ticket.flatMap(motsDe)];
+    const communs = new Set();
+    for (const m of mots) for (const x of miens) if (memeMot(m, x)) communs.add(x);
+    const memePrix = h.prixCourse.includes(prix);
+    notes.push({ h, mots: communs.size, memePrix, note: communs.size + (memePrix ? 0.5 : 0) - (couverts.get(h.id) >= h.qteCourse ? 0.25 : 0) });
+  }
+  const avecMots = notes.filter(n => n.mots > 0).sort((a, b) => b.note - a.note);
+  if (avecMots.length) return avecMots[0].h.id;
+  const memePrix = notes.filter(n => n.memePrix && !(couverts.get(n.h.id) >= n.h.qteCourse));
+  return memePrix.length === 1 ? memePrix[0].h.id : null;
+}
+
 // Libellés du ticket que l'app ne sait pas relier à un produit DE LA COURSE : l'utilisateur choisit.
-// Renvoie [{cle, libelle, nb, prix}] (un par libellé distinct).
+// Renvoie [{cle, libelle, nb, prix, suggestion}] (un par libellé distinct) ; suggestion = identifiant proposé ou null.
 function aRapprocher(ticket, course, habituels, manuel) {
   const ids = new Set(course.panier.map(l => l.habituel_id));
   const index = indexAlias(habituels, ids);
   const groupes = new Map();
+  const couverts = new Map(); // exemplaires du ticket déjà expliqués, par produit
   for (const l of ticket.lignes) {
     const id = idDuLibelle(l.libelle, index, manuel);
-    if (id !== null && ids.has(id)) continue;
+    if (id !== null && ids.has(id)) { couverts.set(id, (couverts.get(id) || 0) + 1); continue; }
     const cle = cleLibelle(l.libelle);
-    if (!groupes.has(cle)) groupes.set(cle, { cle, libelle: String(l.libelle).replace(/^\*\s*/, '').replace(/^DC-/i, ''), nb: 0, prix: l.prix });
+    if (!groupes.has(cle)) groupes.set(cle, { cle, libelle: String(l.libelle).replace(/^\*\s*/, '').replace(/^DC-/i, ''), nb: 0, prix: l.prix, suggestion: null });
     groupes.get(cle).nb++;
   }
+  const produits = [...ids].map(id => {
+    const h = habituels.find(x => x.id === id);
+    if (!h) return null;
+    const lignes = course.panier.filter(l => l.habituel_id === id);
+    return { id, nom: h.nom, libelles_ticket: h.libelles_ticket, prixCourse: lignes.map(l => l.prix_rayon), qteCourse: lignes.reduce((s, l) => s + l.qte, 0) };
+  }).filter(Boolean);
+  for (const g of groupes.values()) g.suggestion = proposition(g.libelle, g.prix, produits, couverts);
   return [...groupes.values()];
 }
 
@@ -232,6 +264,9 @@ function comparerCourse(course, habituels, manuel) {
     if (!r.pris) infos.push({ texte: 'Remise du ticket non prévue : « ' + r.brut.libelle + ' » (' + eurosCmp(r.montant) + '), que tu n\'avais pas notée.' });
   }
 
+  // Les erreurs de prix et de remise d'abord (ce sont celles à réclamer), les « pas dans ta course » en dernier
+  const rang = { prix: 0, remise: 1, trop: 2, absent: 3 };
+  ecarts.sort((a, b) => rang[a.type] - rang[b.type] || b.montant - a.montant);
   const attendu = O.totalCourse(course.panier);
   return { attendu, ticketTotal: ticket.total, difference: ticket.total - attendu, ecarts, infos };
 }

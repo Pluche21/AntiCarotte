@@ -892,9 +892,12 @@ function changerStatut(cle, statut, montant) {
   }
 }
 
+// Prix et remise = rouge (à réclamer en priorité) ; pas dans ta course = gris (souvent un simple libellé à relier)
+function classeEcart(e) { return e.type === 'prix' || e.type === 'remise' ? 'rouge' : (e.type === 'absent' ? 'gris' : ''); }
+
 function carteEcart(e, course) {
   const dec = decision(course, e.cle);
-  const bloc = el('div', 'ecart');
+  const bloc = el('div', 'ecart ' + classeEcart(e));
   bloc.dataset.cle = e.cle;
   const tete = el('div', 'tete');
   tete.append(el('div', 't', e.titre), el('div', 'mnt', eur(e.montant)));
@@ -1005,6 +1008,12 @@ function rendreCollage(premiere) {
       sel.setAttribute('aria-label', 'Produit de ta course pour ' + r.libelle);
       sel.append(new Option('Pas dans ma course', ''));
       for (const h of produits) sel.append(new Option(h.nom, h.id));
+      if (r.suggestion) {
+        // Proposition automatique : préchoisie (et prise en compte dans l'aperçu), à vérifier par l'utilisateur
+        sel.value = r.suggestion;
+        choixCmp.set(r.cle, { id: r.suggestion, libelle: r.libelle });
+        bloc.append(el('div', 'sub', 'Proposition automatique : vérifie, ou change le produit.'));
+      }
       sel.addEventListener('change', () => {
         if (sel.value) choixCmp.set(r.cle, { id: sel.value, libelle: r.libelle }); else choixCmp.delete(r.cle);
         rendreCollage(false);
@@ -1021,7 +1030,7 @@ function rendreCollage(premiere) {
   apercu.append(ligneResume('MONTANT DU', eur(cmp.ticketTotal)));
   if (cmp.ecarts.length === 0) apercu.append(el('div', 'vide', 'Aucun écart.'));
   for (const e of cmp.ecarts) {
-    const r = el('div', 'row');
+    const r = el('div', 'row ecart-l ' + classeEcart(e));
     const n = el('div', 'n');
     n.append(el('div', 't', e.titre), el('div', 'sub', e.detail));
     r.append(n, el('div', 'mnt', eur(e.montant)));

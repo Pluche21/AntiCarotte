@@ -150,3 +150,8 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 .lier select { margin-top: 8px; }
 .info-l { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--sub); }
 .info-l:last-child { border: 0; }
+
+.ecart.rouge .mnt, .ecart.rouge .t, .ecart-l.rouge .mnt, .ecart-l.rouge .t { color: #d70015; }
+.ecart.rouge { border-left: 4px solid #d70015; padding-left: 10px; }
+.ecart.gris .t, .ecart.gris .mnt, .ecart-l.gris .t, .ecart-l.gris .mnt { color: var(--sub); font-weight: 600; }
+@media (prefers-color-scheme: dark) { .ecart.rouge .mnt, .ecart.rouge .t, .ecart-l.rouge .mnt, .ecart-l.rouge .t { color: #ff6961; } .ecart.rouge { border-left-color: #ff6961; } }
