@@ -130,3 +130,23 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 
 .coche { display: flex; align-items: flex-start; gap: 12px; margin: 16px 6px 4px; font-size: 15px; }
 .coche input { width: 24px; height: 24px; flex: none; accent-color: var(--acc); }
+
+/* --- Étape 7 : historique, écarts, réclamations --- */
+.st.warn { background: #fff1dc; color: #9a5200; }
+@media (prefers-color-scheme: dark) { .st.warn { background: #3a2a10; color: #ffb454; } }
+.ecart { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ecart:last-child { border: 0; }
+.ecart .tete { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.ecart .t { font-weight: 700; overflow-wrap: anywhere; }
+.ecart .mnt { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ecart .etat { font-weight: 700; margin-top: 6px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.actions button { flex: 1 1 120px; min-height: 46px; border-radius: 12px; background: var(--fill); font-weight: 700; padding: 0 12px; }
+.actions button.pri { background: var(--acc); color: #fff; }
+@media (prefers-color-scheme: dark) { .actions button.pri { color: #00170e; } }
+.actions input { flex: 2 1 140px; min-height: 46px; }
+.lier { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.lier:last-child { border: 0; }
+.lier select { margin-top: 8px; }
+.info-l { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--sub); }
+.info-l:last-child { border: 0; }

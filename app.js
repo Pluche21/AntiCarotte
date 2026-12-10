@@ -1,7 +1,7 @@
 'use strict';
 
 // --- Navigation par onglets -------------------------------------------------
-const ECRANS = ['accueil', 'course', 'historique', 'reglages', 'import', 'habituels', 'fiche', 'ligne'];
+const ECRANS = ['accueil', 'course', 'historique', 'detail', 'coller', 'reglages', 'import', 'habituels', 'fiche', 'ligne'];
 
 function aller(nom) {
   if (!ECRANS.includes(nom)) return;
@@ -9,7 +9,7 @@ function aller(nom) {
     document.getElementById('v-' + e).hidden = (e !== nom);
   }
   for (const b of document.querySelectorAll('.tabs button')) {
-    const actif = b.dataset.go === nom || (['import', 'habituels', 'fiche'].includes(nom) && b.dataset.go === 'reglages') || (nom === 'ligne' && b.dataset.go === 'course');
+    const actif = b.dataset.go === nom || (['import', 'habituels', 'fiche'].includes(nom) && b.dataset.go === 'reglages') || (nom === 'ligne' && b.dataset.go === 'course') || (['detail', 'coller'].includes(nom) && b.dataset.go === 'historique');
     b.classList.toggle('on', actif);
     if (actif) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -117,6 +117,9 @@ function majAffichage() {
   st.textContent = stockageProtege === null ? 'Inconnu' : (stockageProtege ? 'Protégé' : 'Non protégé');
   st.classList.toggle('ok', stockageProtege === true);
   rendreCourse(); // l'écran Course dépend des données (restauration, import, etc.)
+  rendreHistorique();
+  rendreAccueilChiffres();
+  if (!document.getElementById('v-detail').hidden) rendreDetail();
 }
 
 // Demande à Safari de protéger nos données contre l'effacement automatique (pas garanti : d'où la sauvegarde)
@@ -751,5 +754,296 @@ deuxTaps('crs-abandonner', 'Abandonner cette course', () => {
 
 // Au retour au premier plan (app de l'écran d'accueil reprise sans rechargement), on recalcule le rappel
 document.addEventListener('visibilitychange', () => { if (!document.hidden) majAffichage(); });
+
+// ============================================================================
+// Étape 7 : historique, comparaison d'une course avec son ticket, réclamations
+// (le calcul des écarts est dans comparaison.js)
+// ============================================================================
+
+let courseOuverte = null;     // index (dans donnees.courses) de la course affichée dans l'écran détail
+let remboursementOuvert = null; // clé de l'écart dont on saisit le montant remboursé
+let ticketCmp = null, choixCmp = new Map(), analyseCmp = null, confirmeCmp = false;
+
+function dateComplete(s) {
+  const [a, m, j] = s.split('-').map(Number);
+  return new Date(a, m - 1, j).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function rendreAccueilChiffres() {
+  const b = bilan(donnees);
+  document.getElementById('acc-recupere').textContent = eur(b.recupere);
+  document.getElementById('acc-declares').textContent = b.declares + (b.declares > 1 ? ' écarts déclarés' : ' écart déclaré');
+  document.getElementById('acc-attente').textContent = b.enAttente + ' en attente';
+  const pc = document.getElementById('acc-comparer');
+  pc.hidden = b.aComparer === 0;
+  pc.textContent = b.aComparer + (b.aComparer > 1 ? ' courses à comparer' : ' course à comparer');
+}
+
+function rendreHistorique() {
+  const zone = document.getElementById('his-liste');
+  zone.replaceChildren();
+  if (donnees.courses.length === 0) {
+    zone.append(el('div', 'vide', 'Aucune course terminée pour l\'instant. Termine une course depuis l\'onglet Course : elle apparaîtra ici.'));
+    return;
+  }
+  // Plus récentes d'abord (à date égale, la dernière terminée en premier)
+  const ordre = donnees.courses.map((c, i) => i).sort((a, b) => donnees.courses[b].date.localeCompare(donnees.courses[a].date) || b - a);
+  const carte = el('div', 'card');
+  for (const i of ordre) {
+    const c = donnees.courses[i];
+    const r = resumeCourse(c, donnees.habituels);
+    const bouton = el('button', 'ligne-h');
+    bouton.type = 'button';
+    const n = el('div', 'n');
+    n.append(el('div', 't', dateComplete(c.date)));
+    n.append(el('div', 'sub', pluriel(nbArticles(c.panier), 'article') + ' · ' + eur(totalCourse(c.panier)) + (r.nbADecider > 0 ? ' · ' + r.nbADecider + ' à décider' : '')));
+    let badge;
+    if (r.etat === 'sans_ticket') badge = el('span', 'st warn', 'À comparer');
+    else if (r.etat === 'ok') badge = el('span', 'st ok', 'Aucun écart');
+    else badge = el('span', 'st warn', pluriel(r.nbEcarts, 'écart'));
+    bouton.append(n, badge);
+    bouton.addEventListener('click', () => ouvrirDetail(i));
+    carte.append(bouton);
+  }
+  zone.append(carte);
+}
+
+function ouvrirDetail(i) {
+  courseOuverte = i;
+  remboursementOuvert = null;
+  rendreDetail();
+  aller('detail');
+}
+
+function ligneResume(libelle, valeur, classe) {
+  const r = el('div', 'row');
+  r.append(el('div', 'n', libelle), el('div', 'mnt' + (classe ? ' ' + classe : ''), valeur));
+  return r;
+}
+
+function rendreDetail() {
+  const c = donnees.courses[courseOuverte];
+  if (!c) { aller('historique'); return; } // course disparue (restauration d'une autre sauvegarde)
+  document.getElementById('det-titre').textContent = 'Course du ' + dateComplete(c.date);
+  const resume = document.getElementById('det-resume');
+  resume.replaceChildren();
+  const attendu = totalCourse(c.panier);
+  resume.append(ligneResume('Total attendu (' + pluriel(nbArticles(c.panier), 'article') + ')', eur(attendu)));
+  const zone = document.getElementById('det-resultat');
+  zone.replaceChildren();
+  const bouton = document.getElementById('det-comparer');
+  if (!c.ticket) {
+    bouton.textContent = 'Comparer au ticket';
+    zone.append(el('div', 'vide', 'Pas encore de ticket pour cette course. Colle le texte de ton e-ticket pour repérer les écarts de caisse.'));
+    return;
+  }
+  bouton.textContent = 'Recoller le ticket';
+  const cmp = comparerCourse(c, donnees.habituels);
+  resume.append(ligneResume('MONTANT DU sur le ticket', eur(cmp.ticketTotal)));
+  const d = cmp.difference;
+  resume.append(ligneResume('Différence', (d > 0 ? '+' : d < 0 ? '-' : '') + eur(Math.abs(d)), d > 0 ? 'ko-txt' : 'ok-txt'));
+
+  if (cmp.ecarts.length === 0) {
+    zone.append(el('div', 'vide', 'Aucun écart : ta course correspond au ticket.'));
+  } else {
+    zone.append(el('h2', '', pluriel(cmp.ecarts.length, 'écart') + ' à examiner'));
+    const carte = el('div', 'card');
+    for (const e of cmp.ecarts) carte.append(carteEcart(e, c));
+    zone.append(carte);
+  }
+  if (cmp.infos.length) {
+    zone.append(el('h2', '', 'À savoir (pas à réclamer)'));
+    const carte = el('div', 'card');
+    for (const x of cmp.infos) carte.append(el('div', 'info-l', x.texte));
+    zone.append(carte);
+  }
+  // Rappel de la course saisie
+  zone.append(el('h2', '', 'Ta course'));
+  const carte = el('div', 'card');
+  for (const l of c.panier) {
+    const h = donnees.habituels.find(x => x.id === l.habituel_id);
+    const r = el('div', 'row');
+    const n = el('div', 'n');
+    n.append(el('div', 't', (h ? h.nom : '?') + (l.qte !== 1 ? ' × ' + texteQte(l.qte) : '')));
+    n.append(el('div', 'sub', eur(l.prix_rayon) + (l.promo ? ' · ' + etiquettePromo(l.promo) : '') + (l.dlc_courte ? ' · DLC courte' : '')));
+    r.append(n, el('div', 'mnt', eur(totalLigne(l))));
+    carte.append(r);
+  }
+  zone.append(carte);
+}
+
+function bouton(texte, classe, action, aria) {
+  const b = el('button', classe, texte);
+  b.type = 'button';
+  if (aria) b.setAttribute('aria-label', aria);
+  b.addEventListener('click', action);
+  return b;
+}
+
+function changerStatut(cle, statut, montant) {
+  const res = fixerStatut(donnees, courseOuverte, cle, statut, montant);
+  if (!res.ok) { dire(res.erreur); return; }
+  remboursementOuvert = null;
+  if (!enregistrerCourse(res.donnees)) return; // réaffiche l'écran détail
+  rendreDetail();
+  // Le bouton tapé a disparu : on redonne le focus à l'écart modifié (VoiceOver garde sa place)
+  for (const b of document.querySelectorAll('#det-resultat .ecart')) {
+    if (b.dataset.cle === cle) { const premier = b.querySelector('button'); if (premier) premier.focus({ preventScroll: true }); }
+  }
+}
+
+function carteEcart(e, course) {
+  const dec = decision(course, e.cle);
+  const bloc = el('div', 'ecart');
+  bloc.dataset.cle = e.cle;
+  const tete = el('div', 'tete');
+  tete.append(el('div', 't', e.titre), el('div', 'mnt', eur(e.montant)));
+  bloc.append(tete, el('div', 'sub', e.detail));
+  const actions = el('div', 'actions');
+  if (remboursementOuvert === e.cle) {
+    bloc.append(el('div', 'etat', 'Montant remboursé par le magasin (€)'));
+    const champ = el('input', 'saisie');
+    champ.type = 'text'; champ.inputMode = 'decimal'; champ.maxLength = 10; champ.autocomplete = 'off';
+    champ.value = ((dec && dec.statut === 'rembourse' ? dec.montant : e.montant) / 100).toFixed(2).replace('.', ',');
+    champ.setAttribute('aria-label', 'Montant remboursé en euros');
+    actions.append(champ,
+      bouton('Valider', 'pri', () => {
+        const m = montantEnCentimes(champ.value);
+        if (m === null) { dire('Montant invalide : écris par exemple 4,90.'); return; }
+        changerStatut(e.cle, 'rembourse', m);
+      }, 'Valider le remboursement'),
+      bouton('Annuler', '', () => { remboursementOuvert = null; rendreDetail(); }));
+  } else if (!dec) {
+    actions.append(
+      bouton('À réclamer', 'pri', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre),
+      bouton('Pas un écart', '', () => changerStatut(e.cle, 'pas_ecart'), 'Pas un écart : ' + e.titre));
+  } else if (dec.statut === 'a_reclamer') {
+    bloc.append(el('div', 'etat ko-txt', 'À réclamer à l\'accueil'));
+    actions.append(
+      bouton('Remboursé', 'pri', () => { remboursementOuvert = e.cle; rendreDetail(); }, 'Remboursé : ' + e.titre),
+      bouton('Refusé', '', () => changerStatut(e.cle, 'refuse'), 'Refusé : ' + e.titre),
+      bouton('Annuler', '', () => changerStatut(e.cle, null), 'Remettre à décider : ' + e.titre));
+  } else if (dec.statut === 'rembourse') {
+    bloc.append(el('div', 'etat ok-txt', 'Remboursé : ' + eur(dec.montant)));
+    actions.append(
+      bouton('Modifier le montant', '', () => { remboursementOuvert = e.cle; rendreDetail(); }, 'Modifier le montant remboursé : ' + e.titre),
+      bouton('Remettre en attente', '', () => changerStatut(e.cle, 'a_reclamer'), 'Remettre en attente : ' + e.titre));
+  } else if (dec.statut === 'refuse') {
+    bloc.append(el('div', 'etat', 'Refusé par le magasin'));
+    actions.append(bouton('Remettre en attente', '', () => changerStatut(e.cle, 'a_reclamer'), 'Remettre en attente : ' + e.titre));
+  } else {
+    bloc.append(el('div', 'etat', 'Pas un écart'));
+    actions.append(bouton('Annuler', '', () => changerStatut(e.cle, null), 'Remettre à décider : ' + e.titre));
+  }
+  bloc.append(actions);
+  return bloc;
+}
+
+// --- Coller et analyser un ticket ---------------------------------------------------
+
+document.getElementById('det-comparer').addEventListener('click', () => {
+  const c = donnees.courses[courseOuverte];
+  if (!c) return;
+  ticketCmp = null; analyseCmp = null; confirmeCmp = false; choixCmp = new Map();
+  document.getElementById('col-texte').value = '';
+  document.getElementById('col-resultat').hidden = true;
+  document.getElementById('col-intro').textContent = 'Course du ' + dateComplete(c.date) + '. Colle le texte de ton e-ticket, du début jusqu\'à la fin du paiement : le dernier « MONTANT DU » fait foi.'
+    + (c.ticket ? ' Un ticket est déjà enregistré : celui-ci le remplacera (tes décisions sur les écarts qui restent sont gardées).' : '');
+  aller('coller');
+});
+document.getElementById('col-retour').addEventListener('click', () => { if (donnees.courses[courseOuverte]) ouvrirDetail(courseOuverte); else aller('historique'); });
+
+function analyserCollage() {
+  const c = donnees.courses[courseOuverte];
+  const msg = document.querySelector('#v-coller .msg');
+  const texte = document.getElementById('col-texte').value;
+  document.getElementById('col-resultat').hidden = true;
+  if (!c) { msg.textContent = 'Course introuvable.'; return; }
+  if (!texte.trim()) { msg.textContent = 'Colle d\'abord le texte du ticket.'; return; }
+  const a = analyserTicket(texte, { suite: true });
+  if (a.avertissements.length && a.total === null) { msg.textContent = a.avertissements.join(' '); return; }
+  if (a.lignes.length === 0) { msg.textContent = 'Aucune ligne d\'article reconnue : vérifie que tu as collé le ticket.'; return; }
+  if (a.total === null) { msg.textContent = 'La ligne « MONTANT DU » est introuvable : colle le ticket complet.'; return; }
+  analyseCmp = a; ticketCmp = versTicket(a); choixCmp = new Map(); confirmeCmp = false;
+  if (ticketCmp.lignes.length === 0) { msg.textContent = 'Le ticket ne contient aucun article (tout est annulé ?).'; return; }
+  msg.textContent = '';
+  rendreCollage(true);
+  document.getElementById('col-resultat').hidden = false;
+}
+document.getElementById('col-analyser').addEventListener('click', analyserCollage);
+// Si le texte change après « Analyser », l'ancienne analyse ne doit plus pouvoir être enregistrée
+document.getElementById('col-texte').addEventListener('input', () => {
+  ticketCmp = null; analyseCmp = null; confirmeCmp = false;
+  document.getElementById('col-resultat').hidden = true;
+});
+
+// premiere = true : (re)construit aussi la liste « à relier » ; sinon seulement le contrôle et l'aperçu des écarts
+function rendreCollage(premiere) {
+  const c = donnees.courses[courseOuverte];
+  const controle = document.getElementById('col-controle');
+  controle.replaceChildren();
+  const ok = analyseCmp.ecart === 0;
+  const l1 = el('div', 'row');
+  l1.append(el('div', 'n', ok ? 'Le ticket est lu en entier : articles et remises = MONTANT DU (' + eur(analyseCmp.total) + ').' : 'Articles et remises = ' + eur(analyseCmp.somme) + ' mais MONTANT DU = ' + eur(analyseCmp.total) + ' (écart ' + eur(analyseCmp.ecart) + '). Une ligne a sans doute été mal lue ou le texte est incomplet.'));
+  l1.append(el('div', ok ? 'ok-txt' : 'ko-txt', ok ? 'OK' : '!'));
+  controle.append(l1);
+  if (analyseCmp.ignorees.length) controle.append(el('div', 'info-l', pluriel(analyseCmp.ignorees.length, 'ligne') + ' non reconnue' + (analyseCmp.ignorees.length > 1 ? 's' : '') + ' ignorée' + (analyseCmp.ignorees.length > 1 ? 's' : '') + ' (en-têtes, vignettes, etc.).'));
+
+  if (premiere) {
+    const reste = aRapprocher(ticketCmp, c, donnees.habituels, choixCmp);
+    const zone = document.getElementById('col-lier');
+    zone.replaceChildren();
+    document.getElementById('col-lier-bloc').hidden = reste.length === 0;
+    const ids = [...new Set(c.panier.map(l => l.habituel_id))];
+    const produits = ids.map(id => donnees.habituels.find(h => h.id === id)).filter(Boolean).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    reste.forEach((r, k) => {
+      const bloc = el('div', 'lier');
+      bloc.append(el('div', 't', r.libelle + (r.nb > 1 ? ' × ' + r.nb : '')));
+      bloc.append(el('div', 'sub', eur(r.prix) + ' l\'unité sur le ticket'));
+      const sel = el('select', 'saisie');
+      sel.id = 'col-lier-' + k;
+      sel.setAttribute('aria-label', 'Produit de ta course pour ' + r.libelle);
+      sel.append(new Option('Pas dans ma course', ''));
+      for (const h of produits) sel.append(new Option(h.nom, h.id));
+      sel.addEventListener('change', () => {
+        if (sel.value) choixCmp.set(r.cle, { id: sel.value, libelle: r.libelle }); else choixCmp.delete(r.cle);
+        rendreCollage(false);
+      });
+      bloc.append(sel);
+      zone.append(bloc);
+    });
+  }
+
+  const apercu = document.getElementById('col-apercu');
+  apercu.replaceChildren();
+  const cmp = comparerCourse({ date: c.date, panier: c.panier, ticket: ticketCmp, reclamations: c.reclamations }, donnees.habituels, choixCmp);
+  apercu.append(ligneResume('Total attendu', eur(cmp.attendu)));
+  apercu.append(ligneResume('MONTANT DU', eur(cmp.ticketTotal)));
+  if (cmp.ecarts.length === 0) apercu.append(el('div', 'vide', 'Aucun écart.'));
+  for (const e of cmp.ecarts) {
+    const r = el('div', 'row');
+    const n = el('div', 'n');
+    n.append(el('div', 't', e.titre), el('div', 'sub', e.detail));
+    r.append(n, el('div', 'mnt', eur(e.montant)));
+    apercu.append(r);
+  }
+  const b = document.getElementById('col-enregistrer');
+  b.textContent = (!ok && confirmeCmp) ? 'Le total ne tombe pas juste : toucher encore pour enregistrer' : 'Enregistrer la comparaison';
+}
+
+document.getElementById('col-enregistrer').addEventListener('click', () => {
+  const c = donnees.courses[courseOuverte];
+  const msg = document.querySelector('#v-coller .msg');
+  if (!c || !ticketCmp || !analyseCmp) return;
+  if (analyseCmp.ecart !== 0 && !confirmeCmp) { confirmeCmp = true; rendreCollage(false); msg.textContent = 'Le total ne tombe pas juste : les écarts affichés peuvent être faux. Touche encore pour enregistrer quand même.'; return; }
+  const res = enregistrerTicket(donnees, courseOuverte, ticketCmp, choixCmp);
+  if (!res.ok) { msg.textContent = res.erreur; return; }
+  if (c.ticket) copieDeSecours(); // remplacement d'un ticket déjà enregistré : on garde l'ancien état une fois
+  if (!enregistrerCourse(res.donnees)) return;
+  const i = courseOuverte;
+  ticketCmp = null; analyseCmp = null; choixCmp = new Map();
+  ouvrirDetail(i);
+  dire('Comparaison enregistrée. Pense à sauvegarder dans Réglages.');
+});
 
 majAffichage();

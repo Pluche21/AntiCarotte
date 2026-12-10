@@ -28,8 +28,8 @@
     <h1>Accueil</h1>
     <div class="hero">
       <small>Récupéré à l'accueil</small>
-      <b>0,00 €</b>
-      <div class="pills"><span class="pill">0 écart déclaré</span><span class="pill">0 en attente</span></div>
+      <b id="acc-recupere">0,00 €</b>
+      <div class="pills"><span class="pill" id="acc-declares">0 écart déclaré</span><span class="pill" id="acc-attente">0 en attente</span><span class="pill" id="acc-comparer" hidden>0 course à comparer</span></div>
     </div>
     <div id="rappel" class="banner" hidden>
       <div class="t" id="rappel-titre"></div>
@@ -89,7 +89,37 @@
 
   <section id="v-historique" hidden>
     <h1>Historique</h1>
-    <div class="vide">L'historique arrive à l'étape 11.</div>
+    <div id="his-liste"></div>
+  </section>
+
+  <section id="v-detail" hidden>
+    <h1 id="det-titre">Course</h1>
+    <div class="card" id="det-resume"></div>
+    <button type="button" class="big" id="det-comparer">Comparer au ticket</button>
+    <div id="det-resultat"></div>
+    <div class="msg sub" role="status" aria-live="polite"></div>
+    <button type="button" class="btn" data-go="historique">Retour à l'historique</button>
+  </section>
+
+  <section id="v-coller" hidden>
+    <h1>Comparer au ticket</h1>
+    <p class="sub" id="col-intro"></p>
+    <label class="champ" for="col-texte">Texte du ticket</label>
+    <textarea id="col-texte" class="saisie" rows="9" maxlength="200000" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Colle ici le texte du ticket"></textarea>
+    <button type="button" class="big" id="col-analyser">Analyser</button>
+    <div class="msg sub" role="status" aria-live="polite"></div>
+    <div id="col-resultat" hidden>
+      <div class="card" id="col-controle"></div>
+      <div id="col-lier-bloc" hidden>
+        <h2>À relier à ta course</h2>
+        <p class="sub">L'app ne reconnaît pas ces lignes du ticket. Choisis le produit de ta course correspondant : elle s'en souviendra pour les prochaines fois.</p>
+        <div class="card" id="col-lier"></div>
+      </div>
+      <h2>Écarts trouvés</h2>
+      <div class="card" id="col-apercu"></div>
+      <button type="button" class="big" id="col-enregistrer">Enregistrer la comparaison</button>
+    </div>
+    <button type="button" class="btn" id="col-retour">Retour à la course</button>
   </section>
 
   <section id="v-import" hidden>
@@ -188,6 +218,7 @@
 <script src="ticket.js"></script>
 <script src="habituels.js"></script>
 <script src="course.js"></script>
+<script src="comparaison.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

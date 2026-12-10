@@ -111,6 +111,28 @@ function validerTicket(t) {
   return { lignes, remises, total: t.total };
 }
 
+// Étape 7 : décisions de l'utilisateur sur les écarts d'une course (facultatif).
+// cle = identifiant stable d'un écart (voir comparaison.js), statut = où en est la réclamation,
+// montant = centimes réellement remboursés (seulement pour « rembourse »).
+const STATUTS_RECLAMATION = ['a_reclamer', 'pas_ecart', 'rembourse', 'refuse'];
+function validerReclamations(r) {
+  if (r === undefined || r === null) return [];
+  if (!Array.isArray(r) || r.length > 2000) return undefined;
+  const sortie = [], vues = new Set();
+  for (const x of r) {
+    if (!x || typeof x !== 'object' || !estTexte(x.cle, 200, 1) || vues.has(x.cle)) return undefined;
+    if (!STATUTS_RECLAMATION.includes(x.statut)) return undefined;
+    vues.add(x.cle);
+    const v = { cle: x.cle, statut: x.statut };
+    if (x.statut === 'rembourse') {
+      if (!estCentimes(x.montant, false)) return undefined;
+      v.montant = x.montant;
+    }
+    sortie.push(v);
+  }
+  return sortie;
+}
+
 function validerCourse(c) {
   if (!c || typeof c !== 'object' || !dateValide(c.date)) return null;
   if (!Array.isArray(c.panier) || c.panier.length > 1000) return null;
@@ -122,7 +144,11 @@ function validerCourse(c) {
   }
   const ticket = validerTicket(c.ticket);
   if (ticket === undefined) return null;
-  return { date: c.date, panier, ticket };
+  const reclamations = validerReclamations(c.reclamations);
+  if (reclamations === undefined) return null;
+  const sortie = { date: c.date, panier, ticket };
+  if (reclamations.length) sortie.reclamations = reclamations; // champ facultatif : absent = aucune décision
+  return sortie;
 }
 
 // Contrôle strict d'un objet de données (fichier restauré OU contenu du stockage).

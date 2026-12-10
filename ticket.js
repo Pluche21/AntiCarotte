@@ -34,7 +34,15 @@ const MONTANT = /-?\d{1,5}[.,]\d{2}/g;
 //   4 X 0,59 EUR 2,36 EUR A     (quantité X prix unitaire, puis total de la ligne)
 const LIGNE_QTE = /^(\d{1,3})\s*X\s*(\d{1,5}[.,]\d{2})\s*(?:€|EUR)\s+(\d{1,5}[.,]\d{2})\s*(?:€|EUR)?\s*(?:[A-Z])?$/i;
 
-function analyserTicket(texte) {
+// Mots qui ouvrent la partie « paiement » du ticket (après le dernier MONTANT DU)
+const FIN_TICKET = /^(BON\b|BA\s|CB\b|REMISE\s+FIDELITE|REPRISE|ESPECES|A\s+RENDRE|NOMBRE|TOTAL\s+ELIGIBLE|VIREMENT|CHEQUE)/i;
+
+// options.suite = true (étape 7) : un ticket peut être corrigé APRÈS un premier « MONTANT DU »
+// (article ajouté ou annulé à la caisse, puis nouveau « MONTANT DU »). On continue alors la lecture
+// jusqu'à la partie paiement, et le DERNIER « MONTANT DU » fait foi.
+// Sans option (import des étapes 4 à 6) : on s'arrête au premier « MONTANT DU », comme avant.
+function analyserTicket(texte, options) {
+  const suite = !!(options && options.suite);
   const res = { lignes: [], remises: [], total: null, somme: 0, ecart: null, ignorees: [], produits: [], avertissements: [] };
   const brutes = String(texte).split(/\r?\n/);
   if (brutes.length > MAX_LIGNES) {
@@ -43,6 +51,7 @@ function analyserTicket(texte) {
   }
 
   // 1. Lecture ligne par ligne, jusqu'à la ligne « MONTANT DU »
+  let derniere = null; // (mode suite) où en était la lecture au dernier « MONTANT DU »
   let precedente = null; // dernière ligne non reconnue (peut être le libellé d'une ligne « 4 X 0,59 EUR 2,36 EUR »)
   for (const brute of brutes) {
     const ligne = brute.trim().slice(0, MAX_LIGNE);
@@ -50,8 +59,11 @@ function analyserTicket(texte) {
     if (/MONTANT\s+DU/i.test(ligne)) {
       const montants = ligne.match(MONTANT);
       if (montants) res.total = enCentimes(montants[montants.length - 1]);
-      break; // tout ce qui suit (paiement, TVA...) ne nous intéresse pas
+      if (!suite) break; // tout ce qui suit (paiement, TVA...) ne nous intéresse pas
+      derniere = { l: res.lignes.length, i: res.ignorees.length };
+      continue;
     }
+    if (suite && res.total !== null && FIN_TICKET.test(ligne)) break; // début de la partie paiement
     const q = brute.trim().length > MAX_LIGNE ? null : LIGNE_QTE.exec(ligne);
     if (q && res.ignorees.length && res.ignorees[res.ignorees.length - 1] === precedente) {
       const unitaire = enCentimes(q[2]), prixTotal = enCentimes(q[3]), qte = Number(q[1]);
@@ -72,6 +84,9 @@ function analyserTicket(texte) {
     res.lignes.push({ libelle: libelle.replace(/\s*=$/, ''), prix, dc: /^DC-/i.test(libelle), annule: false });
   }
 
+  // Mode suite : tout ce qui suit le DERNIER « MONTANT DU » (paiement, TVA, fidélité...) est jeté, quel que soit son vocabulaire
+  if (suite && derniere) { res.lignes.length = derniere.l; res.ignorees.length = derniere.i; }
+
   // 2. Séparer remises (négatif avec « % ») et annulations (négatif identique à un article)
   const positives = res.lignes.filter(l => l.prix > 0);
   const negatives = res.lignes.filter(l => l.prix < 0);
@@ -80,7 +95,10 @@ function analyserTicket(texte) {
     if (/\d\s*%/.test(n.libelle)) { reste.push(n); continue; }
     const cle = normaliser(n.libelle);
     const paire = positives.find(p => !p.annule && p.prix === -n.prix && normaliser(p.libelle) === cle);
-    if (paire) { paire.annule = true; n.annule = true; } else reste.push(n);
+    if (paire) { paire.annule = true; n.annule = true; continue; }
+    // Annulation d'UN exemplaire d'une ligne « N X prix » : le négatif vaut le prix unitaire
+    const lot = positives.find(p => !p.annule && p.qte > 1 && (p.qteAnnulee || 0) < p.qte && p.unitaire === -n.prix && normaliser(p.libelle) === cle);
+    if (lot) { lot.qteAnnulee = (lot.qteAnnulee || 0) + 1; n.annule = true; } else reste.push(n);
   }
   // Un négatif sans « % » ni article correspondant est traité comme une remise : le contrôle de la somme le dira
   res.remises = reste.map(r => ({ libelle: r.libelle, montant: r.prix }));
