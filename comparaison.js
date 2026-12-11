@@ -45,6 +45,19 @@ function cleLibelle(libelle) {
   return OUTILS_CMP.normaliser(String(libelle).replace(/^\*\s*/, '').replace(/^DC-/i, '')).slice(0, 100);
 }
 
+// Une ligne facturée puis annulée par une remise de même libellé et de même montant (erreur de caisse
+// corrigée : -5,30 € après +5,30 €) ne coûte rien au final : on la retire des deux côtés.
+// Renvoie { lignes, remises, annulees: [{libelle, montant}] } ; le ticket d'origine n'est pas modifié.
+function nettoyerTicket(ticket) {
+  const lignes = ticket.lignes.slice(), remises = [], annulees = [];
+  for (const r of ticket.remises) {
+    const i = r.montant < 0 ? lignes.findIndex(l => l.prix === -r.montant && cleLibelle(l.libelle) === cleLibelle(r.libelle)) : -1;
+    if (i >= 0) { lignes.splice(i, 1); annulees.push({ libelle: r.libelle, montant: -r.montant }); }
+    else remises.push(r);
+  }
+  return { lignes, remises, annulees };
+}
+
 // --- Rapprocher les lignes du ticket et les produits de la course ---------------------
 
 // Index « libellé -> identifiant d'habituel ». On remplit d'abord avec tous les habituels, puis les produits
@@ -73,22 +86,27 @@ const motsDe = t => String(t).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').split(' 
 const memeMot = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
 
 // Produit de la course le plus probable pour un libellé du ticket (ou null).
-// Points : 1 par mot en commun avec le nom ou un libellé connu du produit ; +0,5 si le prix est le même.
+// prix = liste des prix vus sur le ticket pour ce libellé (un même libellé peut avoir plusieurs prix).
+// Points : 1 par mot en commun avec le nom ou un libellé connu du produit ; +1,5 si un des prix est celui noté dans la course ;
+// -1 si le produit est déjà entièrement expliqué par d'autres lignes du ticket (l'ajouter ferait un « en trop »).
 // Sans mot commun, un prix identique ne suffit que s'il n'y a qu'un seul candidat à ce prix.
 function proposition(libelle, prix, produits, couverts) {
   const mots = motsDe(libelle);
+  const prixVus = Array.isArray(prix) ? prix : [prix];
   const notes = [];
   for (const h of produits) {
     const miens = [...motsDe(h.nom), ...h.libelles_ticket.flatMap(motsDe)];
     const communs = new Set();
     for (const m of mots) for (const x of miens) if (memeMot(m, x)) communs.add(x);
-    const memePrix = h.prixCourse.includes(prix);
-    notes.push({ h, mots: communs.size, memePrix, note: communs.size + (memePrix ? 0.5 : 0) - (couverts.get(h.id) >= h.qteCourse ? 0.25 : 0) });
+    const memePrix = h.prixCourse.some(p => prixVus.includes(p));
+    const plein = (couverts.get(h.id) || 0) >= h.qteCourse;
+    notes.push({ h, mots: communs.size, memePrix, plein, note: communs.size + (memePrix ? 1.5 : 0) - (plein ? 1 : 0) });
   }
-  const avecMots = notes.filter(n => n.mots > 0).sort((a, b) => b.note - a.note);
-  if (avecMots.length) return avecMots[0].h.id;
-  const memePrix = notes.filter(n => n.memePrix && !(couverts.get(n.h.id) >= n.h.qteCourse));
-  return memePrix.length === 1 ? memePrix[0].h.id : null;
+  // Candidats : les produits qui ont un mot en commun, plus (s'il est seul) le produit au même prix sans mot commun
+  const memePrix = notes.filter(n => n.memePrix && !n.plein);
+  const candidats = notes.filter(n => n.mots > 0 || (memePrix.length === 1 && n === memePrix[0]));
+  candidats.sort((x, y) => y.note - x.note || y.mots - x.mots);
+  return candidats.length ? candidats[0].h.id : null;
 }
 
 // Libellés du ticket que l'app ne sait pas relier à un produit DE LA COURSE : l'utilisateur choisit.
@@ -98,12 +116,14 @@ function aRapprocher(ticket, course, habituels, manuel) {
   const index = indexAlias(habituels, ids);
   const groupes = new Map();
   const couverts = new Map(); // exemplaires du ticket déjà expliqués, par produit
-  for (const l of ticket.lignes) {
+  for (const l of nettoyerTicket(ticket).lignes) {
     const id = idDuLibelle(l.libelle, index, manuel);
     if (id !== null && ids.has(id)) { couverts.set(id, (couverts.get(id) || 0) + 1); continue; }
     const cle = cleLibelle(l.libelle);
-    if (!groupes.has(cle)) groupes.set(cle, { cle, libelle: String(l.libelle).replace(/^\*\s*/, '').replace(/^DC-/i, ''), nb: 0, prix: l.prix, suggestion: null });
-    groupes.get(cle).nb++;
+    if (!groupes.has(cle)) groupes.set(cle, { cle, libelle: String(l.libelle).replace(/^\*\s*/, '').replace(/^DC-/i, ''), nb: 0, prix: l.prix, prixVus: [], suggestion: null });
+    const g = groupes.get(cle);
+    g.nb++;
+    if (!g.prixVus.includes(l.prix)) g.prixVus.push(l.prix);
   }
   const produits = [...ids].map(id => {
     const h = habituels.find(x => x.id === id);
@@ -111,7 +131,11 @@ function aRapprocher(ticket, course, habituels, manuel) {
     const lignes = course.panier.filter(l => l.habituel_id === id);
     return { id, nom: h.nom, libelles_ticket: h.libelles_ticket, prixCourse: lignes.map(l => l.prix_rayon), qteCourse: lignes.reduce((s, l) => s + l.qte, 0) };
   }).filter(Boolean);
-  for (const g of groupes.values()) g.suggestion = proposition(g.libelle, g.prix, produits, couverts);
+  // Une proposition occupe la place du produit : le libellé suivant sera proposé vers un autre produit s'il est « plein »
+  for (const g of groupes.values()) {
+    g.suggestion = proposition(g.libelle, g.prixVus, produits, couverts);
+    if (g.suggestion !== null) couverts.set(g.suggestion, (couverts.get(g.suggestion) || 0) + g.nb);
+  }
   return [...groupes.values()];
 }
 
@@ -119,7 +143,9 @@ function aRapprocher(ticket, course, habituels, manuel) {
 
 function lireRemise(libelle) {
   const t = String(libelle).trim();
-  let m = /^2\s*EME\s*A\s*-?\s*(\d{1,3})\s*%\s*(.*)$/i.exec(t);
+  let m = /^1\s*\+\s*1\s*(.*)$/.exec(t); // « 1+1 PRODUIT » : le 2e offert = 2e à -100 %
+  if (m) return { type: '2eme_remise', pct: 100, mot: m[1] };
+  m = /^2\s*EME\s*A\s*-?\s*(\d{1,3})\s*%\s*(.*)$/i.exec(t);
   if (m) return { type: '2eme_remise', pct: Number(m[1]), mot: m[2] };
   m = /^(\d{1,3})\s*%\s*(.*)$/.exec(t);
   if (m) return { type: 'remise_pct', pct: Number(m[1]), mot: m[2] };
@@ -133,10 +159,12 @@ function prefixeCommun(a, b) { let i = 0; while (i < a.length && i < b.length &&
 // écart = { cle, type: 'prix'|'trop'|'absent'|'remise', titre, detail, montant (centimes > 0), habituel_id }
 // info  = { texte } (à savoir, mais pas à réclamer)
 function comparerCourse(course, habituels, manuel) {
-  const ticket = course.ticket;
+  const net = nettoyerTicket(course.ticket);
+  const ticket = { lignes: net.lignes, remises: net.remises, total: course.ticket.total };
   const O = OUTILS_CMP;
   const nomDe = id => { const h = habituels.find(x => x.id === id); return h ? h.nom : 'Produit inconnu'; };
   const ecarts = [], infos = [];
+  for (const a of net.annulees) infos.push({ texte: '« ' + a.libelle + ' » : ' + eurosCmp(a.montant) + ' facturés puis annulés en caisse (ligne et remise de même montant) : rien à réclamer.' });
   const ids = new Set(course.panier.map(l => l.habituel_id));
   const index = indexAlias(habituels, ids);
 
@@ -246,9 +274,45 @@ function comparerCourse(course, habituels, manuel) {
       .sort((x, y) => proximite(r, y) - proximite(r, x))[0];
     if (a) { r.pris = true; a.somme += r.montant; }
   }
+  // Le ticket peut imprimer UNE seule remise pour plusieurs produits de la même marque (ex. 2 pestos différents,
+  // une ligne « 2EME A -68% BARILLA » de 2,66 €) : le surplus d'un produit sert à couvrir ceux qui n'ont rien reçu.
+  for (const a of attendues) {
+    if (a.ticket === null || a.somme <= a.montant) continue;
+    for (const a2 of attendues) {
+      if (a2.ticket !== null || a2.type !== a.type || a2.pct !== a.pct) continue;
+      if (a.somme - a.montant < a2.montant || proximite(a.ticket, a2) < 3) continue;
+      a.somme -= a2.montant; a2.ticket = a.ticket; a2.somme = a2.montant;
+    }
+  }
+  // Même marque, produits différents, une seule remise « 2e à -X % » : la caisse forme les lots entre produits
+  // différents (ex. 2 pâtes à 1,98 € et 2 à 1,48 € : lots 1,98+1,48 -> -0,74 €, deux fois, soit 1,48 € au lieu de 1,73 €).
+  // Si le ticket atteint au moins le MINIMUM possible avec ces lots mélangés, ce n'est pas une erreur de caisse.
+  for (const a2 of attendues) {
+    if (a2.ticket !== null || a2.type !== '2eme_remise') continue;
+    const a0 = attendues.find(x => x.ticket !== null && x.type === a2.type && x.pct === a2.pct && !x.pool && proximite(x.ticket, a2) >= 3);
+    if (!a0) continue;
+    const membres = attendues.filter(x => x === a2 || (x.ticket === a0.ticket && x.type === a0.type && x.pct === a0.pct));
+    const unites = [];
+    for (const m of membres) for (const l of course.panier) if (l.habituel_id === m.id && l.promo && l.promo.type === m.type && l.promo.pct === m.pct) for (let i = 0; i < Math.round(l.qte); i++) unites.push(l.prix_rayon);
+    unites.sort((x, y) => x - y);
+    let minimum = 0;
+    for (let i = 0; i < Math.floor(unites.length / 2); i++) minimum += Math.ceil(unites[i] * a0.pct / 100);
+    const recu = membres.reduce((t, m) => t + m.somme, 0);
+    if (unites.length % 2 === 0 && recu >= minimum) {
+      const piscine = { recu, attendu: membres.reduce((t, m) => t + m.montant, 0), minimum, noms: membres.map(m => nomDe(m.id)), libelle: a0.ticket.brut.libelle, dit: false };
+      for (const m of membres) { m.pool = piscine; m.ticket = a0.ticket; }
+    }
+  }
   for (const a of attendues) {
     const nom = nomDe(a.id);
     const etiquette = a.type === '2eme_remise' ? '2e à -' + a.pct + ' %' : '-' + a.pct + ' %';
+    if (a.pool) {
+      if (!a.pool.dit) {
+        a.pool.dit = true;
+        infos.push({ texte: 'Remise « ' + a.pool.libelle + ' » partagée entre ' + a.pool.noms.join(', ') + ' : ' + eurosCmp(a.pool.recu) + ' sur le ticket pour ' + eurosCmp(a.pool.attendu) + ' attendus. Normal si la caisse a mélangé les produits dans les lots (minimum possible : ' + eurosCmp(a.pool.minimum) + ').' });
+      }
+      continue;
+    }
     if (a.ticket === null) {
       ecarts.push({ cle: cleUnique('remise|' + a.id + '|' + a.type + '|' + a.pct), type: 'remise', habituel_id: a.id, montant: a.montant,
         titre: nom + ' : remise absente', detail: 'Tu attendais ' + etiquette + ' (' + eurosCmp(a.montant) + ') : rien sur le ticket.' });
@@ -364,5 +428,5 @@ function bilan(donnees) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { versTicket, cleLibelle, aRapprocher, comparerCourse, fixerStatut, montantEnCentimes, enregistrerTicket, resumeCourse, bilan, decision, indexAlias };
+  module.exports = { versTicket, cleLibelle, aRapprocher, nettoyerTicket, proposition, comparerCourse, fixerStatut, montantEnCentimes, enregistrerTicket, resumeCourse, bilan, decision, indexAlias };
 }

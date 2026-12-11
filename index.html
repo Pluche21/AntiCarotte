@@ -27,7 +27,7 @@
   <section id="v-accueil">
     <h1>Accueil</h1>
     <div class="hero">
-      <small>Récupéré à l'accueil</small>
+      <small>Carotte évitée</small>
       <b id="acc-recupere">0,00 €</b>
       <div class="pills"><span class="pill" id="acc-declares">0 écart déclaré</span><span class="pill" id="acc-attente">0 en attente</span><span class="pill" id="acc-comparer" hidden>0 course à comparer</span></div>
     </div>
@@ -68,7 +68,11 @@
     <label class="champ" for="lig-prix">Prix en rayon (€, par pièce ou par kilo)</label>
     <input type="text" id="lig-prix" class="saisie" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="1,98">
     <label class="champ" for="lig-qte" id="lig-qte-label">Quantité</label>
-    <input type="text" id="lig-qte" class="saisie" inputmode="decimal" maxlength="8" autocomplete="off">
+    <div class="qte-pas">
+      <button type="button" class="btn" id="lig-qte-moins" aria-label="Diminuer la quantité">−</button>
+      <input type="text" id="lig-qte" class="saisie" inputmode="decimal" maxlength="8" autocomplete="off">
+      <button type="button" class="btn" id="lig-qte-plus" aria-label="Augmenter la quantité">+</button>
+    </div>
     <label class="champ" for="lig-promo">Promo</label>
     <select id="lig-promo" class="saisie">
       <option value="none">Aucune</option>
@@ -165,7 +169,7 @@
     <label class="champ" for="fiche-prix">Prix rayon (en €, par pièce ou par kilo)</label>
     <input type="text" id="fiche-prix" class="saisie" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="2,49">
     <p class="sub" id="fiche-prix-info"></p>
-    <div class="card"><div class="row"><div class="n"><div class="t">Libellés reconnus sur le ticket</div><div class="sub" id="fiche-libelles"></div></div></div></div>
+    <div class="card"><div class="row"><div class="n"><div class="t">Libellés reconnus sur le ticket</div><div class="sub">Si l'app relie un libellé au mauvais produit, retire-le ici : il sera proposé à nouveau au prochain ticket.</div><div id="fiche-libelles"></div></div></div></div>
     <button type="button" class="big" id="fiche-enregistrer">Enregistrer</button>
     <button type="button" class="btn" id="fiche-annuler">Annuler</button>
     <button type="button" class="btn danger" id="fiche-supprimer">Supprimer ce produit</button>
@@ -193,7 +197,7 @@
     <div id="confirm-restauration" class="banner" role="alertdialog" aria-labelledby="confirm-texte" hidden>
       <div class="t" id="confirm-texte"></div>
       <div class="btns">
-        <button type="button" class="btn danger" id="confirm-oui">Remplacer</button>
+        <button type="button" class="btn danger" id="confirm-oui">Charger ce fichier</button>
         <button type="button" class="btn" id="confirm-non">Annuler</button>
       </div>
     </div>

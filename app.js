@@ -184,7 +184,7 @@ async function lireFichier(fichier) {
     restaurationEnAttente = recu;
     document.getElementById('confirm-texte').textContent =
       'Ce fichier contient ' + habituels(recu.habituels.length) + ' et ' + pluriel(recu.courses.length, 'course') +
-      '. Il va remplacer tes données actuelles (' + habituels(donnees.habituels.length) + ', ' + pluriel(donnees.courses.length, 'course') + ').';
+      '. Rien n\'est encore importé : touche « Charger ce fichier » pour remplacer tes données actuelles (' + habituels(donnees.habituels.length) + ', ' + pluriel(donnees.courses.length, 'course') + ').';
     document.getElementById('confirm-restauration').hidden = false;
     dire('');
     document.getElementById('confirm-non').focus({ preventScroll: false }); // le choix prudent par défaut
@@ -433,9 +433,39 @@ function ouvrirFiche(id) {
   document.getElementById('fiche-unite').value = h.unite;
   document.getElementById('fiche-prix').value = centimesEnTexte(h.prix_rayon);
   document.getElementById('fiche-prix-info').textContent = h.prix_date ? 'Prix daté du ' + h.prix_date + '. Si tu le modifies, il sera daté d\'aujourd\'hui.' : 'Prix jamais daté. Si tu le modifies, il sera daté d\'aujourd\'hui.';
-  document.getElementById('fiche-libelles').textContent = h.libelles_ticket.length ? h.libelles_ticket.join(' · ') : 'Aucun (reconnu par son nom)';
+  rendreLibellesFiche(h);
   document.getElementById('fiche-rayons').replaceChildren(...rayonsConnus(donnees.habituels).map(r => { const o = document.createElement('option'); o.value = r; return o; }));
   aller('fiche');
+}
+
+// Libellés de ticket appris pour ce produit, chacun avec un bouton « Retirer » (corrige un mauvais rapprochement)
+function rendreLibellesFiche(h) {
+  const zone = document.getElementById('fiche-libelles');
+  zone.replaceChildren();
+  if (!h.libelles_ticket.length) { zone.append(el('div', 'sub', 'Aucun (reconnu par son nom)')); return; }
+  for (const lib of h.libelles_ticket) {
+    const ligne = el('div', 'lib-ligne');
+    const b = el('button', 'btn', 'Retirer');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Retirer le libellé ' + lib);
+    b.addEventListener('click', () => retirerLibelle(h.id, lib));
+    ligne.append(el('span', '', lib), b);
+    zone.append(ligne);
+  }
+}
+
+function retirerLibelle(id, libelle) {
+  const copie = JSON.parse(JSON.stringify(donnees));
+  const h = copie.habituels.find(x => x.id === id);
+  if (!h) return;
+  h.libelles_ticket = h.libelles_ticket.filter(l => l !== libelle);
+  const propre = valider(copie);
+  if (!propre) { dire('Impossible de retirer ce libellé : données invalides. Rien n\'a changé.'); return; }
+  if (!copieDeSecours() || !enregistrerDonnees(propre)) { dire('Enregistrement refusé par Safari. Rien n\'a changé.'); return; }
+  donnees = propre;
+  majAffichage();
+  rendreLibellesFiche(donnees.habituels.find(x => x.id === id));
+  dire('Libellé « ' + libelle + ' » retiré. Pense à sauvegarder dans Réglages.');
 }
 
 function retourListe() { desarmerSuppression(); ficheId = null; rendreHabituels(); aller('habituels'); }
@@ -691,6 +721,19 @@ document.getElementById('lig-promo').addEventListener('change', e => {
   if (actif && !pct.value) pct.value = '50';
 });
 document.getElementById('lig-annuler').addEventListener('click', fermerLigne);
+
+// Boutons − et + de la quantité : pas de 1 (pièce) ou de 0,1 (au kilo, reconnu au libellé « au kilo » de la fiche)
+function changerQte(sens) {
+  const champ = document.getElementById('lig-qte');
+  const kilo = /au kilo/.test(document.getElementById('lig-nom').textContent);
+  const pas = kilo ? 0.1 : 1, mini = kilo ? 0.1 : 1;
+  const actuel = Number(String(champ.value).trim().replace(',', '.'));
+  const base = Number.isFinite(actuel) && actuel > 0 ? actuel : mini;
+  const nouveau = Math.min(999, Math.max(mini, Math.round((base + sens * pas) * 10) / 10));
+  champ.value = texteQte(nouveau);
+}
+document.getElementById('lig-qte-moins').addEventListener('click', () => changerQte(-1));
+document.getElementById('lig-qte-plus').addEventListener('click', () => changerQte(1));
 
 document.getElementById('lig-enregistrer').addEventListener('click', () => {
   const champs = {

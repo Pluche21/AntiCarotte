@@ -155,3 +155,12 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 .ecart.rouge { border-left: 4px solid #d70015; padding-left: 10px; }
 .ecart.gris .t, .ecart.gris .mnt, .ecart-l.gris .t, .ecart-l.gris .mnt { color: var(--sub); font-weight: 600; }
 @media (prefers-color-scheme: dark) { .ecart.rouge .mnt, .ecart.rouge .t, .ecart-l.rouge .mnt, .ecart-l.rouge .t { color: #ff6961; } .ecart.rouge { border-left-color: #ff6961; } }
+
+/* Étape 8 : quantité avec - et + ; libellés de ticket retirables */
+.qte-pas { display: flex; align-items: center; gap: 8px; }
+.qte-pas .btn { width: 56px; min-width: 56px; margin: 0; font-size: 24px; }
+.qte-pas .saisie { text-align: center; margin-bottom: 0; }
+.lib-ligne { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.lib-ligne span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lib-ligne .btn { width: auto; min-height: 40px; margin: 0; padding: 0 14px; color: #d70015; }
+@media (prefers-color-scheme: dark) { .lib-ligne .btn { color: #ff6961; } }
