@@ -40,12 +40,16 @@ window.addEventListener('online', majReseau);
 window.addEventListener('offline', majReseau);
 majReseau();
 
-// Affiche la version de la copie locale la plus récente (le numéro de cache de sw.js)
+// Affiche la version de la copie locale la plus récente (le nom du cache de sw.js : « anticarotte-v1.1.1 »).
+// Les anciens caches numériques (« anticarotte-v12 ») sont affichés tels quels « v12 » s'ils sont seuls.
 function afficherVersion() {
   if (!('caches' in window)) return;
   caches.keys().then(noms => {
-    const versions = noms.filter(n => n.startsWith('anticarotte-v')).map(n => Number(n.replace('anticarotte-v', ''))).filter(Number.isFinite);
-    document.getElementById('version').textContent = versions.length ? 'v' + Math.max(...versions) : 'non installée';
+    const versions = noms.filter(n => n.startsWith('anticarotte-v')).map(n => n.slice('anticarotte-v'.length)).filter(v => /^\d+(\.\d+)*$/.test(v));
+    const cle = v => v.split('.').map(Number);
+    const plusGrand = (a, b) => { const x = cle(a), y = cle(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+    versions.sort(plusGrand);
+    document.getElementById('version').textContent = versions.length ? 'v' + versions[versions.length - 1] : 'non installée';
   }).catch(() => {});
 }
 
@@ -109,8 +113,8 @@ function majAffichage() {
   rappel.hidden = !besoin;
   if (besoin) {
     document.getElementById('rappel-titre').textContent = derniere
-      ? 'Dernière sauvegarde : il y a ' + pluriel(joursDepuis(derniere, Date.now()), 'jour') + '.'
-      : 'Tes données n\'ont jamais été sauvegardées.';
+      ? 'Dernière sauvegarde : il y a ' + pluriel(joursDepuis(derniere, Date.now()), 'jour')
+      : 'Données jamais sauvegardées';
   }
 
   const st = document.getElementById('st-stockage');
@@ -230,6 +234,8 @@ function desarmer(bouton, libelle) { bouton.textContent = libelle; bouton.classL
 function deuxTaps(id, libelle, action, confirmation) {
   const bouton = document.getElementById(id);
   let attente = null;
+  // Le contenu de l'écran a changé (ex. quantité) : on désarme, le texte de confirmation serait périmé
+  bouton.addEventListener('desarmer', () => { if (attente !== null) { clearTimeout(attente); attente = null; desarmer(bouton, libelle); } });
   bouton.addEventListener('click', () => {
     if (attente === null) {
       const t = typeof confirmation === 'function' ? confirmation() : confirmation;
@@ -415,7 +421,7 @@ function rendreHabituels() {
       const n = el('div', 'n');
       n.append(el('div', 't', h.nom));
       if (h.unite === 'kg') n.append(el('div', 'sub', 'Au kilo'));
-      ligne.append(n, el('div', 'p', eur(h.prix_rayon) + (h.unite === 'kg' ? '/kg' : '')), el('span', 'fl', '›'));
+      ligne.append(pastilleRayon(h.rayon), n, el('div', 'p', eur(h.prix_rayon) + (h.unite === 'kg' ? '/kg' : '')), el('span', 'fl', '›'));
       ligne.addEventListener('click', () => ouvrirFiche(h.id));
       carte.append(ligne);
     }
@@ -559,6 +565,7 @@ function rendreCourse() {
   document.getElementById('crs-total').textContent = eur(totalCourse(panier));
   document.getElementById('crs-nb').textContent = texteQte(nbArticles(panier));
   document.getElementById('crs-terminer').hidden = panier.length === 0;
+  document.getElementById('crs-terminer').dispatchEvent(new Event('desarmer'));
   document.getElementById('crs-abandonner').hidden = panier.length === 0;
   const zone = document.getElementById('crs-liste');
   zone.replaceChildren();
@@ -594,7 +601,7 @@ function rendreCourse() {
     corps.type = 'button';
     corps.setAttribute('aria-label', 'Modifier ' + nom);
     corps.append(el('div', 't', nom));
-    corps.append(el('div', 'sub', eur(l.prix_rayon) + (kg ? '/kg' : ' l\'unité')));
+    corps.append(el('div', 'sub', eur(l.prix_rayon) + (kg ? '/kg' : '') + (h && h.rayon ? ' · ' + h.rayon : '')));
     if (l.promo) corps.append(el('span', 'tag', etiquettePromo(l.promo) + ' · -' + eur(remiseLigne(l))));
     if (l.dlc_courte) corps.append(el('span', 'tag dlc', 'DLC courte'));
     corps.addEventListener('click', () => ouvrirLigne(i));
@@ -609,7 +616,7 @@ function rendreCourse() {
     plus.addEventListener('click', () => bougerQte(i, 1));
     pas.append(moins, el('span', '', texteQte(l.qte)), plus);
     droite.append(pas);
-    ligne.append(corps, droite);
+    ligne.append(pastilleRayon(h && h.rayon), corps, droite);
     carte.append(ligne);
   });
   zone.append(carte);
@@ -630,8 +637,9 @@ function bougerQte(i, sens) {
 // --- Pastilles de saisie : quantité, promo « 2e à -X % », DLC courte, sans rien taper de spécial ---
 // Elles complètent la saisie (« Pâtes » + ×2 + 2e −68 % = « Pâtes 2x… (68% sur le 2eme) »).
 // Ce qui est écrit dans le texte reste prioritaire. Remises à zéro après chaque ajout.
-let modifs = { qte: 1, pct: 0, dlc: false };
-function viderModifs() { modifs = { qte: 1, pct: 0, dlc: false }; rendreModifs(); }
+// auto = vrai quand la quantité 2 vient de la promo « 2e » (elle redevient 1 si on décoche la promo)
+let modifs = { qte: 1, auto: false, pct: 0, dlc: false };
+function viderModifs() { modifs = { qte: 1, auto: false, pct: 0, dlc: false }; rendreModifs(); }
 function rendreModifs() {
   const zone = document.getElementById('crs-modifs');
   zone.replaceChildren();
@@ -646,12 +654,19 @@ function rendreModifs() {
     b.addEventListener('click', () => { action(); rendreModifs(); });
     zone.append(b);
   };
-  // ×2, puis ×3, ×4, puis retour à 1 : un seul bouton pour les quantités courantes
-  pastille('×' + (modifs.qte > 1 ? modifs.qte : 2), modifs.qte > 1, 'Quantité : ' + modifs.qte + '. Toucher pour augmenter (jusqu\'à 4, puis retour à 1)',
-    () => { modifs.qte = modifs.qte >= 4 ? 1 : modifs.qte + 1; });
+  // ×2 et ×3 : chaque pastille s'allume ou s'éteint (une seule à la fois). Avec une promo « 2e », la quantité ne descend pas sous 2.
+  for (const q of [2, 3]) {
+    pastille('×' + q, modifs.qte === q, 'Quantité ' + q, () => {
+      if (modifs.qte === q) { modifs.qte = modifs.pct ? 2 : 1; modifs.auto = !!modifs.pct; }
+      else { modifs.qte = q; modifs.auto = false; }
+    });
+  }
   for (const pct of [50, 68]) {
-    pastille('2e −' + pct + ' %', modifs.pct === pct, 'Promo 2e article à moins ' + pct + ' pour cent',
-      () => { modifs.pct = modifs.pct === pct ? 0 : pct; if (modifs.pct && modifs.qte < 2) modifs.qte = 2; });
+    pastille('2e −' + pct + ' %', modifs.pct === pct, 'Promo 2e article à moins ' + pct + ' pour cent', () => {
+      modifs.pct = modifs.pct === pct ? 0 : pct;
+      if (modifs.pct && modifs.qte < 2) { modifs.qte = 2; modifs.auto = true; }
+      if (!modifs.pct && modifs.auto) { modifs.qte = 1; modifs.auto = false; }
+    });
   }
   pastille('DLC', modifs.dlc, 'DLC courte (prix du paquet, ne change pas le prix habituel)', () => { modifs.dlc = !modifs.dlc; });
 }
@@ -748,7 +763,7 @@ function soumettre(h, creer) {
   ligneMiseEnValeur = indexLigneChangee(etatAvant, res.donnees);
   if (!enregistrerCourse(res.donnees)) { ligneMiseEnValeur = -1; return; }
   saisie.value = '';
-  modifs = { qte: 1, pct: 0, dlc: false };
+  modifs = { qte: 1, auto: false, pct: 0, dlc: false };
   majSuggestions();
   annoncerAjout(nomAjoute, etatAvant);
   let msg = '« ' + nomAjoute + ' » ajouté.';
@@ -942,42 +957,89 @@ function dateComplete(s) {
   return new Date(a, m - 1, j).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+// Icône d'un rayon : un emoji choisi d'après les mots du nom de rayon (natif iPhone, aucun fichier)
+function iconeRayon(rayon) {
+  const r = String(rayon || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const table = [
+    [/hygiene|beaute|parfum|sante/, '🧴'],
+    [/creme|laitier|fromage|yaourt|laitage|beurre|oeuf/, '🧀'], [/fruit|legume|primeur/, '🥕'],
+    [/boucher|viande|volaille|charcut|poisson|traiteur|maree/, '🥩'], [/boisson|\beaux?\b|\bjus\b|\bvins?\b|biere|alcool|soda/, '🥤'],
+    [/surgel|glace/, '🧊'], [/boulang|pain|patiss|viennois/, '🥖'],
+    [/entretien|menage|nettoy|lessive/, '🧽'], [/epicerie|conserve|pate|riz|sec|sucre|petit.?dej|biscuit/, '🥫']
+  ];
+  for (const [re, emoji] of table) if (re.test(r)) return emoji;
+  return '🛒';
+}
+function pastilleRayon(rayon) { const s = el('span', 'ico', iconeRayon(rayon)); s.setAttribute('aria-hidden', 'true'); return s; }
+
+function dateCourte(s) {
+  const [a, m, j] = s.split('-').map(Number);
+  return new Date(a, m - 1, j).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' }).replace(/^./, c => c.toUpperCase());
+}
+
 function rendreAccueilChiffres() {
   const b = bilan(donnees);
   document.getElementById('acc-recupere').textContent = eur(b.recupere);
   document.getElementById('acc-declares').textContent = b.declares + (b.declares > 1 ? ' écarts déclarés' : ' écart déclaré');
-  document.getElementById('acc-attente').textContent = b.enAttente + ' en attente';
+  document.getElementById('acc-attente').textContent = b.enAttente + ' à réclamer ›';
+  document.getElementById('acc-attente').hidden = b.enAttente === 0;
   const pc = document.getElementById('acc-comparer');
   pc.hidden = b.aComparer === 0;
-  pc.textContent = b.aComparer + (b.aComparer > 1 ? ' courses à comparer' : ' course à comparer');
+  pc.textContent = b.aComparer + (b.aComparer > 1 ? ' courses à comparer ›' : ' course à comparer ›');
+  document.getElementById('acc-date').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, c => c.toUpperCase());
+  rendreDernieres();
+}
+
+// Badge d'une course (même logique pour l'accueil et l'historique)
+function badgeCourse(r) {
+  if (r.etat === 'sans_ticket') return el('span', 'st', 'À comparer');
+  if (r.etat === 'ok') return el('span', 'st ok', 'Aucun écart');
+  return el('span', 'st warn', pluriel(r.nbEcarts, 'écart'));
+}
+
+// Une ligne de course dans une liste (accueil, historique)
+function ligneCourse(i) {
+  const c = donnees.courses[i];
+  const r = resumeCourse(c, donnees.habituels);
+  const bouton = el('button', 'ligne-h');
+  bouton.type = 'button';
+  const ico = el('span', 'ico', '🛒'); ico.setAttribute('aria-hidden', 'true');
+  const n = el('div', 'n');
+  n.append(el('div', 't', dateCourte(c.date)));
+  n.append(el('div', 'sub', pluriel(nbArticles(c.panier), 'article') + ' · ' + eur(totalCourse(c.panier)) + (r.nbADecider > 0 ? ' · ' + r.nbADecider + ' à décider' : '')));
+  bouton.append(ico, n, badgeCourse(r));
+  bouton.addEventListener('click', () => ouvrirDetail(i));
+  return bouton;
+}
+
+function ordreCourses() {
+  // Plus récentes d'abord (à date égale, la dernière terminée en premier)
+  return donnees.courses.map((c, i) => i).sort((a, b) => donnees.courses[b].date.localeCompare(donnees.courses[a].date) || b - a);
+}
+
+function rendreDernieres() {
+  const zone = document.getElementById('acc-dernieres');
+  zone.replaceChildren();
+  const ordre = ordreCourses().slice(0, 3);
+  if (ordre.length === 0) return;
+  const carte = el('div', 'card');
+  for (const i of ordre) carte.append(ligneCourse(i));
+  zone.append(carte);
 }
 
 function rendreHistorique() {
   const zone = document.getElementById('his-liste');
   zone.replaceChildren();
   if (donnees.courses.length === 0) {
-    zone.append(el('div', 'vide', 'Aucune course terminée pour l\'instant. Termine une course depuis l\'onglet Course : elle apparaîtra ici.'));
+    const vide = el('div', 'vide-illu');
+    const img = el('img'); img.src = 'img/illustration.jpg'; img.alt = ''; img.width = 150; img.height = 150;
+    const b = el('button', 'big', 'Nouvelle course'); b.type = 'button'; b.dataset.go = 'course';
+    vide.append(img, el('p', '', 'Pas encore de course. Lance ta première chasse !'), b);
+    zone.append(vide);
     return;
   }
-  // Plus récentes d'abord (à date égale, la dernière terminée en premier)
-  const ordre = donnees.courses.map((c, i) => i).sort((a, b) => donnees.courses[b].date.localeCompare(donnees.courses[a].date) || b - a);
   const carte = el('div', 'card');
-  for (const i of ordre) {
-    const c = donnees.courses[i];
-    const r = resumeCourse(c, donnees.habituels);
-    const bouton = el('button', 'ligne-h');
-    bouton.type = 'button';
-    const n = el('div', 'n');
-    n.append(el('div', 't', dateComplete(c.date)));
-    n.append(el('div', 'sub', pluriel(nbArticles(c.panier), 'article') + ' · ' + eur(totalCourse(c.panier)) + (r.nbADecider > 0 ? ' · ' + r.nbADecider + ' à décider' : '')));
-    let badge;
-    if (r.etat === 'sans_ticket') badge = el('span', 'st warn', 'À comparer');
-    else if (r.etat === 'ok') badge = el('span', 'st ok', 'Aucun écart');
-    else badge = el('span', 'st warn', pluriel(r.nbEcarts, 'écart'));
-    bouton.append(n, badge);
-    bouton.addEventListener('click', () => ouvrirDetail(i));
-    carte.append(bouton);
-  }
+  for (const i of ordreCourses()) carte.append(ligneCourse(i));
   zone.append(carte);
 }
 
@@ -998,7 +1060,7 @@ function ligneResume(libelle, valeur, classe) {
 function rendreDetail() {
   const c = donnees.courses[courseOuverte];
   if (!c) { aller('historique'); return; } // course disparue (restauration d'une autre sauvegarde)
-  document.getElementById('det-titre').textContent = 'Course du ' + dateComplete(c.date);
+  document.getElementById('det-titre').textContent = dateCourte(c.date);
   const resume = document.getElementById('det-resume');
   resume.replaceChildren();
   const attendu = totalCourse(c.panier);
@@ -1006,6 +1068,7 @@ function rendreDetail() {
   const zone = document.getElementById('det-resultat');
   zone.replaceChildren();
   const bouton = document.getElementById('det-comparer');
+  bouton.className = c.ticket ? 'btn' : 'big';
   if (!c.ticket) {
     bouton.textContent = 'Comparer au ticket';
     zone.append(el('div', 'vide', 'Pas encore de ticket pour cette course. Colle le texte de ton e-ticket pour repérer les écarts de caisse.'));
@@ -1083,19 +1146,21 @@ function enTeteEcarts(ecarts, course) {
     if (e.type === 'absent' && !dec) { aVerifier.push(e); continue; }
     compte.push(e);
   }
-  const bloc = el('div', 'resume-ecarts');
+  const bloc = el('div', 'banniere');
+  bloc.setAttribute('role', 'status');
   if (compte.length) {
-    bloc.classList.add('car-txt');
-    bloc.textContent = 'À réclamer : ' + pluriel(compte.length, 'écart') + ' · ' + eur(compte.reduce((s, e) => s + e.montant, 0));
+    bloc.append(el('small', '', 'Carottes repérées'), el('b', '', compte.length + ' · ' + eur(compte.reduce((s, e) => s + e.montant, 0))),
+      el('span', 'sous', 'À réclamer à l\'accueil. Bien vu !'));
   } else if (aVerifier.length === 0) {
-    bloc.classList.add('ok-txt');
-    bloc.textContent = 'Course parfaite : pas une carotte ✓';
+    bloc.classList.add('parfaite');
+    bloc.append(el('small', '', 'Course parfaite'), el('b', '', 'Pas une carotte ✓'));
   } else {
-    bloc.textContent = 'Rien à réclamer pour l\'instant';
+    bloc.classList.add('parfaite');
+    bloc.append(el('small', '', 'Pour l\'instant'), el('b', '', 'Rien à réclamer'));
   }
   if (aVerifier.length) {
     const wrap = el('div');
-    wrap.append(bloc, el('p', 'sub', pluriel(aVerifier.length, 'ligne') + ' du ticket hors de ta course à vérifier ci-dessous.'));
+    wrap.append(bloc, el('p', 'sub', pluriel(aVerifier.length, 'ligne') + ' hors course à vérifier ci-dessous.'));
     return wrap;
   }
   return bloc;
@@ -1126,6 +1191,7 @@ function carteEcart(e, course) {
   const tete = el('div', 'tete');
   const titre = el('div', 't');
   titre.append(etiquetteEcart(e), el('span', '', e.titre));
+  bloc.dataset.type = e.type;
   tete.append(titre, el('div', 'mnt', eur(e.montant)));
   bloc.append(tete, el('div', 'sub', e.detail));
   const actions = el('div', 'actions');
@@ -1158,7 +1224,7 @@ function carteEcart(e, course) {
       bouton('À réclamer', '', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre));
   } else if (!dec) {
     actions.append(
-      bouton('À réclamer', 'pri', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre),
+      bouton('À réclamer', 'pri rec', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre),
       bouton('Pas un écart', '', () => changerStatut(e.cle, 'pas_ecart'), 'Pas un écart : ' + e.titre));
   } else if (dec.statut === 'a_reclamer') {
     bloc.append(el('div', 'etat car-txt', 'À réclamer à l\'accueil'));

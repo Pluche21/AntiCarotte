@@ -291,15 +291,15 @@ function comparerCourse(course, habituels, manuel) {
     const remisesDuType = remisesTicket.filter(r => r.type === a.type && r.pct === a.pct);
     const liees = remisesDuType.filter(r => lie(r, a));
     const membres = attendues.filter(x => !x.pool && x.type === a.type && x.pct === a.pct && (x === a || liees.some(r => lie(r, x))));
-    if (membres.length < 2) continue;
+    if (new Set(membres.map(m => m.id)).size < 2) continue; // 2 PRODUITS distincts (pas 2 lignes du même produit)
     const remisesGroupe = remisesDuType.filter(r => membres.some(m => lie(r, m)));
     const unites = [];
-    for (const m of membres) for (const l of course.panier) if (l.habituel_id === m.id && l.promo && l.promo.type === m.type && l.promo.pct === m.pct) for (let i = 0; i < Math.round(l.qte); i++) unites.push(l.prix_rayon);
+    for (const m of membres) { const l = course.panier[m.i]; for (let i = 0; i < Math.round(l.qte); i++) unites.push(l.prix_rayon); } // la ligne de CETTE entrée (pas de double compte)
     unites.sort((x, y) => x - y);
     let minimum = 0;
     for (let i = 0; i < Math.floor(unites.length / 2); i++) minimum += Math.ceil(unites[i] * a.pct / 100);
     const recu = remisesGroupe.reduce((t, r) => t + r.montant, 0);
-    const piscine = { recu, attendu: membres.reduce((t, m) => t + m.montant, 0), minimum, noms: membres.map(m => nomDe(m.id)), libelle: remisesGroupe.map(r => r.brut.libelle).join(' + ') || a.mots[0], premier: membres[0].id, deficit: recu < minimum, dit: false };
+    const piscine = { recu, attendu: membres.reduce((t, m) => t + m.montant, 0), minimum, noms: [...new Set(membres.map(m => m.id))].map(id => nomDe(id)), libelle: remisesGroupe.map(r => r.brut.libelle).join(' + ') || a.mots[0], premier: membres[0].id, deficit: recu < minimum, dit: false };
     for (const m of membres) m.pool = piscine;
     for (const r of remisesGroupe) r.pris = true;
   }
@@ -391,7 +391,7 @@ function enregistrerTicket(donnees, indexCourse, ticket, choix) {
     for (const [cle, v] of choix) {
       const h = d.habituels.find(x => x.id === v.id);
       if (!h) continue;
-      if (!h.libelles_ticket.some(l => cleLibelle(l) === cle) && cleLibelle(h.nom) !== cle && h.libelles_ticket.length < 20) h.libelles_ticket.push(v.libelle);
+      if (!h.libelles_ticket.some(l => cleLibelle(l) === cle) && cleLibelle(h.nom) !== cle && h.libelles_ticket.length < 20) h.libelles_ticket.push(String(v.libelle).slice(0, 200));
     }
   }
   nettoyerDecisions(c, d.habituels);

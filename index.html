@@ -8,8 +8,8 @@
 <!-- Politique de sécurité : seuls les fichiers de l'app elle-même sont autorisés -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <!-- Couleur de la barre du haut selon le mode clair / sombre -->
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f6f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#060b0a" media="(prefers-color-scheme: dark)">
 <!-- Ouverture en plein écran depuis l'icône de l'écran d'accueil -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,19 +25,24 @@
 <main class="app">
 
   <section id="v-accueil">
-    <h1>Accueil</h1>
-    <div class="hero">
-      <small>Carotte évitée</small>
-      <b id="acc-recupere">0,00 €</b>
-      <div class="pills"><span class="pill" id="acc-declares">0 écart déclaré</span><span class="pill" id="acc-attente">0 en attente</span><span class="pill" id="acc-comparer" hidden>0 course à comparer</span></div>
+    <div class="salut">
+      <img src="img/avatar.jpg" alt="" width="52" height="52">
+      <div><h1 id="acc-titre">Salut, chasseur</h1><small id="acc-date"></small></div>
     </div>
-    <div id="rappel" class="banner" hidden>
-      <div class="t" id="rappel-titre"></div>
-      <div class="sub">Une sauvegarde protège tes données si Safari les efface ou si tu changes d'iPhone.</div>
-      <button type="button" class="btn" id="rappel-bouton">Sauvegarder maintenant</button>
-      <div class="msg sub" role="status" aria-live="polite"></div>
+    <div class="hero">
+      <small>Carottes évitées</small>
+      <b id="acc-recupere">0,00 €</b>
+      <div class="pills"><span class="pill" id="acc-declares">0 écart déclaré</span><button type="button" class="pill car" id="acc-attente" data-go="historique">0 à réclamer ›</button><button type="button" class="pill" id="acc-comparer" data-go="historique" hidden>0 course à comparer ›</button></div>
     </div>
     <button class="big" id="accueil-course" data-go="course">＋&nbsp;Nouvelle course</button>
+    <div id="rappel" class="rappel-ligne" hidden>
+      <span class="point" aria-hidden="true"></span>
+      <span class="txt" id="rappel-titre"></span>
+      <button type="button" id="rappel-bouton">Sauvegarder</button>
+      <div class="msg sub" role="status" aria-live="polite"></div>
+    </div>
+    <div class="titre-ligne"><h2>Dernières courses</h2><button type="button" data-go="historique">Tout voir</button></div>
+    <div id="acc-dernieres"></div>
     <div class="vide" id="compteurs">…</div>
   </section>
 
@@ -61,8 +66,8 @@
       <div class="modifs" id="crs-modifs" role="group" aria-label="Quantité, promo, DLC" hidden></div>
       <div class="sug" id="crs-sug"></div>
       <div class="barre-ligne">
-        <input type="text" id="crs-saisie" class="saisie" maxlength="300" enterkeyhint="done" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="Produit à ajouter" placeholder="Pâtes 1,98 · Pâtes 2x1,98 · … (50% sur le 2eme)">
-        <button type="submit" class="ajout" aria-label="Ajouter à la course">Ajouter</button>
+        <input type="text" id="crs-saisie" class="saisie" maxlength="300" enterkeyhint="done" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="Produit à ajouter" placeholder="Produit et prix, ex. pâtes 1,98">
+        <button type="submit" class="ajout" aria-label="Ajouter à la course">+</button>
       </div>
     </form>
   </section>
@@ -90,7 +95,7 @@
       <label class="champ" for="lig-pct">Pourcentage (%)</label>
       <input type="text" id="lig-pct" class="saisie" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="50">
     </div>
-    <label class="coche"><input type="checkbox" id="lig-dlc"><span>DLC courte (prix du paquet, il ne change pas le prix habituel)</span></label>
+    <label class="coche"><input type="checkbox" id="lig-dlc"><span>DLC courte (prix ponctuel)</span></label>
     <p class="sub" id="lig-info"></p>
     <button type="button" class="big" id="lig-enregistrer">Enregistrer</button>
     <button type="button" class="btn" id="lig-annuler">Annuler</button>
@@ -106,9 +111,10 @@
   <section id="v-detail" hidden>
     <button type="button" class="retour" data-retour="det-retour">‹ Historique</button>
     <h1 id="det-titre">Course</h1>
-    <div class="card" id="det-resume"></div>
-    <button type="button" class="big" id="det-comparer">Comparer au ticket</button>
     <div id="det-resultat"></div>
+    <h2>Résumé</h2>
+    <div class="card" id="det-resume"></div>
+    <button type="button" class="btn" id="det-comparer">Comparer au ticket</button>
     <div class="msg sub" role="status" aria-live="polite"></div>
     <button type="button" class="btn" id="det-retour" data-go="historique">Retour à l'historique</button>
   </section>
@@ -126,7 +132,7 @@
       <div class="card" id="col-controle"></div>
       <div id="col-lier-bloc" hidden>
         <h2>À relier à ta course</h2>
-        <p class="sub">L'app ne reconnaît pas ces lignes du ticket. Choisis le produit de ta course correspondant : elle s'en souviendra pour les prochaines fois.</p>
+        <p class="sub">Lignes inconnues : choisis le bon produit, l'app s'en souviendra.</p>
         <div class="card" id="col-lier"></div>
       </div>
       <h2>Écarts trouvés</h2>
@@ -139,7 +145,7 @@
   <section id="v-import" hidden>
     <button type="button" class="retour" data-retour="imp-retour">‹ Réglages</button>
     <h1>Importer un ticket</h1>
-    <p class="sub">Colle le texte de ton e-ticket, depuis la première ligne jusqu'à la ligne « MONTANT DU » (inutile d'aller plus loin). Les produits trouvés iront dans tes produits habituels.</p>
+    <p class="sub">Colle ton e-ticket jusqu'à « MONTANT DU ». Les produits trouvés iront dans tes habituels.</p>
     <label class="champ" for="imp-date">Date du ticket</label>
     <input type="date" id="imp-date" class="saisie">
     <label class="champ" for="imp-texte">Texte du ticket</label>
@@ -182,7 +188,7 @@
     <label class="champ" for="fiche-prix">Prix rayon (en €, par pièce ou par kilo)</label>
     <input type="text" id="fiche-prix" class="saisie" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="2,49">
     <p class="sub" id="fiche-prix-info"></p>
-    <div class="card"><div class="row"><div class="n"><div class="t">Libellés reconnus sur le ticket</div><div class="sub">Si l'app relie un libellé au mauvais produit, retire-le ici : il sera proposé à nouveau au prochain ticket.</div><div id="fiche-libelles"></div></div></div></div>
+    <div class="card"><div class="row"><div class="n"><div class="t">Libellés reconnus sur le ticket</div><div class="sub">Mauvaise liaison ? Retire le libellé ici.</div><div id="fiche-libelles"></div></div></div></div>
     <button type="button" class="big" id="fiche-enregistrer">Enregistrer</button>
     <button type="button" class="btn" id="fiche-annuler">Annuler</button>
     <button type="button" class="btn danger" id="fiche-supprimer">Supprimer ce produit</button>
@@ -195,8 +201,8 @@
     <h2>Mes données</h2>
     <div class="card liste">
       <div class="row"><div class="n"><div class="t">Contenu</div></div><span class="sub" id="contenu">…</span></div>
-      <button type="button" class="ligne-h" id="sauvegarder"><div class="n"><div class="t">Sauvegarder</div><div class="sub">Dernière : <span id="derniere">…</span></div></div><span class="fl" aria-hidden="true">›</span></button>
-      <button type="button" class="ligne-h" id="restaurer"><div class="n"><div class="t">Restaurer une sauvegarde</div><div class="sub">Remplace tes données par un fichier</div></div><span class="fl" aria-hidden="true">›</span></button>
+      <button type="button" class="ligne-h" id="sauvegarder"><span class="ico" aria-hidden="true">💾</span><div class="n"><div class="t">Sauvegarder mes données</div><div class="sub">Dernière : <span id="derniere">…</span></div></div><span class="fl" aria-hidden="true">›</span></button>
+      <button type="button" class="ligne-h" id="restaurer"><span class="ico" aria-hidden="true">📂</span><div class="n"><div class="t">Restaurer une sauvegarde</div><div class="sub">Remplace tes données</div></div><span class="fl" aria-hidden="true">›</span></button>
     </div>
     <input id="fichier" type="file" hidden>
     <div id="confirm-restauration" class="banner" role="alertdialog" aria-labelledby="confirm-texte" hidden>
@@ -209,16 +215,16 @@
 
     <h2>Produits</h2>
     <div class="card liste">
-      <button type="button" class="ligne-h" data-go="habituels"><div class="n"><div class="t">Produits habituels</div><div class="sub">Noms, rayons, prix, libellés appris</div></div><span class="fl" aria-hidden="true">›</span></button>
-      <button type="button" class="ligne-h" data-go="import"><div class="n"><div class="t">Importer un ticket de caisse</div><div class="sub">Ajoute ou met à jour tes produits</div></div><span class="fl" aria-hidden="true">›</span></button>
+      <button type="button" class="ligne-h" data-go="habituels"><span class="ico" aria-hidden="true">🥕</span><div class="n"><div class="t">Produits habituels</div><div class="sub">Noms, rayons, prix</div></div><span class="fl" aria-hidden="true">›</span></button>
+      <button type="button" class="ligne-h" data-go="import"><span class="ico" aria-hidden="true">🧾</span><div class="n"><div class="t">Importer un ticket</div><div class="sub">Ajoute des produits</div></div><span class="fl" aria-hidden="true">›</span></button>
     </div>
 
     <h2>À propos</h2>
     <div class="card">
-      <div class="row"><div class="n"><div class="t">Mode hors ligne</div><div class="sub">L'app s'ouvre sans réseau</div></div><span class="st" id="st-hors-ligne">Vérification…</span></div>
-      <div class="row"><div class="n"><div class="t">Connexion</div></div><span class="st" id="st-reseau">…</span></div>
-      <div class="row"><div class="n"><div class="t">Version de l'app</div></div><span class="sub" id="version">…</span></div>
-      <div class="row"><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
+      <div class="row"><span class="ico" aria-hidden="true">✈️</span><div class="n"><div class="t">Mode hors ligne</div></div><span class="st" id="st-hors-ligne">Vérification…</span></div>
+      <div class="row"><span class="ico" aria-hidden="true">📶</span><div class="n"><div class="t">Connexion</div></div><span class="st" id="st-reseau">…</span></div>
+      <div class="row"><span class="ico" aria-hidden="true">ℹ️</span><div class="n"><div class="t">Version</div></div><span class="sub" id="version">…</span></div>
+      <div class="row"><span class="ico" aria-hidden="true">🗄️</span><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
     </div>
 
     <details class="avance">

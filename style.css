@@ -217,3 +217,98 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 .step button { width: 44px; height: 44px; }
 .pastille { min-height: 44px; }
 .lib-ligne .btn { min-height: 44px; }
+
+/* ===== v1.2 : identité « chasseur de carottes » =====
+   On redéfinit les variables de couleur : tout l'existant les utilise, donc l'app change de look d'un coup.
+   Sarcelle profonde + vert action ; orange carotte réservé aux écarts ; or pour le rappel de sauvegarde ; rouge = danger seulement. */
+:root {
+  --bg: #f3f6f5; --card: #fff; --txt: #0f1a17; --sub: #5d6b66; --line: #e6ecea; --fill: #edf2f0;
+  --acc: #0c5d55; --accbg: #e3f6ee; --tab: #fffffff2; --neon: #20c987; --gold: #f5b400;
+  --hero1: #082826; --hero2: #0d4a44; --on-acc: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #060b0a; --card: #111a18; --txt: #eef5f2; --sub: #93a39d; --line: #1f2a27; --fill: #1a2421;
+    --acc: #34e3a0; --accbg: #0f2b22; --tab: #111a18f2; --neon: #34e3a0; --gold: #ffcf4a;
+    --hero1: #04110f; --hero2: #0b3631; --on-acc: #04140e;
+  }
+}
+/* Taille du texte : suit le réglage iOS (Luminosité et affichage > Taille du texte) */
+@supports (font: -apple-system-body) { body { font: -apple-system-body; } }
+
+/* Boutons : un seul bouton plein par écran (.big) ; les autres sont « teintés » */
+.big { background: var(--acc); color: var(--on-acc); box-shadow: 0 6px 16px #0c5d5533; }
+.btn { background: var(--accbg); color: var(--acc); }
+.btn.danger { background: var(--fill); color: #d70015; }
+@media (prefers-color-scheme: dark) { .big { color: var(--on-acc); box-shadow: none; } .btn.danger { color: #ff6961; } }
+.big.arme, .btn.arme { background: var(--car); color: #fff; }
+#crs-abandonner { background: none; color: #d70015; min-height: 44px; font-weight: 600; }
+@media (prefers-color-scheme: dark) { #crs-abandonner { color: #ff6961; } }
+
+/* Cartes sombres sarcelle (accueil, total de course) */
+.hero, .total { background: linear-gradient(135deg, var(--hero1), var(--hero2)); color: #fff; box-shadow: 0 10px 24px #08282644; }
+@media (prefers-color-scheme: dark) { .hero, .total { color: #eef5f2; box-shadow: 0 0 0 1px #1f2a27; background: linear-gradient(135deg, var(--hero1), var(--hero2)); } .pill { background: #ffffff1c; } }
+.hero small, .total small { text-transform: uppercase; letter-spacing: .06em; font-size: 12px; color: var(--neon); opacity: 1; }
+.pill { background: #ffffff22; color: #fff; }
+.tabs .on { color: var(--acc); }
+.pastille { background: var(--accbg); color: var(--acc); }
+.barre .ajout { background: var(--acc); color: var(--on-acc); }
+.toast { background: #082826; color: #fff; box-shadow: 0 6px 18px #00000040; }
+.toast button { color: var(--neon); }
+.step button { color: var(--acc); }
+.banner { border-left-color: var(--gold); }
+.st.warn { background: var(--carbg); color: var(--car); }
+.actions button.pri { background: var(--acc); color: var(--on-acc); }
+.actions button.rec { background: var(--car); color: #fff; }
+@media (prefers-color-scheme: dark) { .actions button.rec { color: #1a0a00; } }
+.actions button { background: var(--fill); color: var(--txt); }
+
+/* Illustrations (3 endroits) et avatar */
+.hero { position: relative; overflow: hidden; }
+.hero > * { position: relative; z-index: 1; }
+.hero::after { content: ""; position: absolute; inset: 0; background: url(img/carottes.jpg) right center / auto 120% no-repeat; opacity: .22; z-index: 0; mix-blend-mode: screen; }
+.salut { display: flex; align-items: center; gap: 12px; margin: 4px 2px 14px; }
+.salut img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 2px solid var(--neon); }
+.salut b { display: block; font-size: 28px; letter-spacing: -.02em; line-height: 1.1; }
+.salut small { color: var(--sub); font-size: 14px; }
+.pill.car { background: var(--car); color: #fff; border: 0; min-height: 36px; font: inherit; font-size: 14px; font-weight: 700; }
+button.pill { cursor: pointer; }
+.rappel-ligne { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 16px; padding: 10px 14px; margin-bottom: 14px; box-shadow: var(--shadow); }
+.rappel-ligne .point { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); flex: none; }
+.rappel-ligne span.txt { flex: 1; font-size: 14px; }
+.rappel-ligne button { color: var(--acc); font-weight: 700; min-height: 44px; padding: 0 4px; }
+.titre-ligne { display: flex; justify-content: space-between; align-items: baseline; }
+.titre-ligne button { color: var(--acc); font-weight: 600; min-height: 44px; }
+.vide-illu { text-align: center; padding: 20px 12px; }
+.vide-illu img { width: 150px; height: 150px; border-radius: 28px; object-fit: cover; }
+.vide-illu p { color: var(--sub); margin: 12px 0 14px; }
+.banniere { position: relative; overflow: hidden; border-radius: 22px; padding: 18px; margin: 0 0 14px; color: #fff; background: linear-gradient(135deg, #7a3006, #a8470a 55%, #c4520c); }
+.banniere.parfaite { background: linear-gradient(135deg, var(--hero1), var(--hero2)); }
+.banniere small { text-transform: uppercase; letter-spacing: .06em; font-size: 12px; font-weight: 700; opacity: .95; }
+.banniere b { display: block; font-size: 36px; letter-spacing: -.02em; margin: 2px 0; }
+.banniere span.sous { font-size: 15px; }
+.banniere::after { content: ""; position: absolute; inset: 0; background: url(img/carottes.jpg) right center / auto 130% no-repeat; opacity: .22; mix-blend-mode: screen; }
+.banniere > * { position: relative; z-index: 1; }
+
+/* Icône de rayon devant les produits */
+.ico { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex: none; border-radius: 12px; background: var(--fill); font-size: 20px; }
+.ligne-c .ico, .ligne-h .ico { margin-right: 2px; }
+.ico.vert { background: #1f9d6b; } .ico.bleu { background: #2f7cf6; } .ico.orange { background: var(--car); } .ico.gris { background: #8a8f98; }
+.ico svg { width: 20px; height: 20px; stroke: #fff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ico.type { background: var(--carbg); }
+
+/* Animations courtes (coupées si l'iPhone demande de réduire les animations) */
+@keyframes apparait { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+section:not([hidden]) > .card, section:not([hidden]) > .hero, section:not([hidden]) > .banniere { animation: apparait .22s ease-out; }
+.toast:not([hidden]) { animation: apparait .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.barre .ajout { width: 48px; min-width: 48px; padding: 0; border-radius: 50%; font-size: 28px; line-height: 1; font-weight: 600; }
+.ligne-h .ico, .row .ico { margin-right: 0; }
+.ligne-h .fl { margin-left: 4px; }
+.ecart { position: relative; }
+.ecart.carotte { border-left: 0; padding-left: 0; }
+.ecart.carotte::before { content: ""; position: absolute; left: -16px; top: 14px; bottom: 14px; width: 4px; border-radius: 2px; background: var(--car); }
+
+.salut > div { min-width: 0; } .salut h1 { margin: 0; font-size: 28px; } .salut small { display: block; margin-top: 2px; }
+.rappel-ligne { margin-top: 14px; } .rappel-ligne .msg { display: none; }
+.tag { white-space: nowrap; font-size: 11.5px; }
