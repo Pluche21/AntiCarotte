@@ -182,9 +182,11 @@ async function lireFichier(fichier) {
     const recu = valider(JSON.parse(await fichier.text()));
     if (!recu) throw new Error('ce fichier n\'a pas le bon format ou contient des valeurs invalides');
     restaurationEnAttente = recu;
-    document.getElementById('confirm-texte').textContent =
-      'Ce fichier contient ' + habituels(recu.habituels.length) + ' et ' + pluriel(recu.courses.length, 'course') +
-      '. Rien n\'est encore importé : touche « Charger ce fichier » pour remplacer tes données actuelles (' + habituels(donnees.habituels.length) + ', ' + pluriel(donnees.courses.length, 'course') + ').';
+    const ligne = (nom, valeur) => { const l = el('div', 'confirm-ligne'); l.append(el('span', '', nom), el('b', '', valeur)); return l; };
+    document.getElementById('confirm-texte').replaceChildren(
+      ligne('Actuellement', habituels(donnees.habituels.length) + ', ' + pluriel(donnees.courses.length, 'course')),
+      ligne('Ce fichier', habituels(recu.habituels.length) + ', ' + pluriel(recu.courses.length, 'course')),
+      el('p', 'sub', 'Rien n\'est encore remplacé. Tes données actuelles seront gardées en copie de secours.'));
     document.getElementById('confirm-restauration').hidden = false;
     dire('');
     document.getElementById('confirm-non').focus({ preventScroll: false }); // le choix prudent par défaut
@@ -204,6 +206,7 @@ document.getElementById('confirm-oui').addEventListener('click', () => {
     return;
   }
   donnees = recu;
+  finCourse = null;
   noterSauvegarde(); // les données sont identiques à un fichier sauvegardé
   fermerConfirmation();
   majAffichage();
@@ -242,6 +245,7 @@ deuxTaps('exemple', 'Charger un exemple fictif', () => {
   copieDeSecours();
   if (!enregistrerDonnees(ex)) { dire('Enregistrement impossible : données inchangées.'); return; }
   donnees = ex;
+  finCourse = null;
   fermerConfirmation();
   majAffichage();
   dire('Exemple fictif chargé : ' + pluriel(ex.habituels.length, 'produit') + ' et ' + pluriel(ex.courses.length, 'course') + '.');
@@ -250,6 +254,7 @@ deuxTaps('exemple', 'Charger un exemple fictif', () => {
 deuxTaps('effacer', 'Effacer toutes les données', () => {
   if (!effacerDonnees()) { dire('Effacement impossible : données inchangées.'); return; }
   donnees = donneesVides();
+  finCourse = null;
   fermerConfirmation();
   majAffichage();
   dire('Toutes les données ont été effacées.');
@@ -543,6 +548,7 @@ const texteQte = q => String(q).replace('.', ',');
 // Écrit les nouvelles données (contrôle strict avant). Pas de copie de secours ici : elle est réservée aux
 // remplacements massifs (restauration, import) et serait écrasée à chaque article ajouté.
 function enregistrerCourse(nouvelles) {
+  cacherToast();
   const propre = valider(nouvelles);
   if (!propre) { dire('Enregistrement impossible : données invalides. Rien n\'a changé.'); return false; }
   if (!enregistrerDonnees(propre)) { dire('Enregistrement refusé par Safari. Rien n\'a changé.'); return false; }
@@ -561,6 +567,21 @@ function rendreCourse() {
   document.getElementById('crs-abandonner').hidden = panier.length === 0;
   const zone = document.getElementById('crs-liste');
   zone.replaceChildren();
+  if (panier.length > 0) finCourse = null;
+  if (panier.length === 0 && finCourse) {
+    const fin = el('div', 'fin-course');
+    fin.append(el('h2', '', 'Course rangée ✓'), el('p', 'sub', pluriel(finCourse.nb, 'article') + ' · ' + eur(finCourse.total)));
+    const comparer = el('button', 'big', 'Comparer au ticket');
+    comparer.type = 'button';
+    comparer.addEventListener('click', () => { courseOuverte = finCourse.index; finCourse = null; demarrerCollage(); });
+    const plusTard = el('button', 'btn', 'Plus tard');
+    plusTard.type = 'button';
+    plusTard.addEventListener('click', () => { finCourse = null; rendreCourse(); });
+    fin.append(comparer, plusTard);
+    zone.append(fin);
+    majSuggestions();
+    return;
+  }
   if (panier.length === 0) {
     zone.append(el('div', 'vide', donnees.habituels.length === 0
       ? 'Aucun produit habituel pour l\'instant. Tu peux quand même taper un produit avec son prix : il sera créé.'
@@ -573,7 +594,7 @@ function rendreCourse() {
     const h = donnees.habituels.find(x => x.id === l.habituel_id);
     const nom = h ? h.nom : '?';
     const kg = h && h.unite === 'kg';
-    const ligne = el('div', 'ligne-c');
+    const ligne = el('div', 'ligne-c' + (i === ligneMiseEnValeur ? ' nouvelle' : ''));
     const corps = el('button', 'corps');
     corps.type = 'button';
     corps.setAttribute('aria-label', 'Modifier ' + nom);
@@ -598,6 +619,11 @@ function rendreCourse() {
   });
   zone.append(carte);
   majSuggestions();
+  if (ligneMiseEnValeur >= 0) {
+    const nouvelle = zone.querySelector('.ligne-c.nouvelle');
+    ligneMiseEnValeur = -1;
+    if (nouvelle && !document.getElementById('v-course').hidden) nouvelle.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function bougerQte(i, sens) {
@@ -626,8 +652,41 @@ function majSuggestions() {
   if (!trouverExact(donnees.habituels, nom)) ajouterPastille('＋ Créer « ' + nom + ' »', () => soumettre(null, true), 'creer');
 }
 
+// --- Bandeau « ✓ ajouté · Annuler » (juste au-dessus de la barre de saisie, donc toujours visible) ---
+let minuteurToast = null, ligneMiseEnValeur = -1, finCourse = null;
+function cacherToast() { clearTimeout(minuteurToast); document.getElementById('crs-toast').hidden = true; }
+// annuler : fonction appelée au toucher de « Annuler » (facultatif)
+function montrerToast(texte, annuler) {
+  document.getElementById('crs-toast-txt').textContent = texte;
+  const b = document.getElementById('crs-toast-annuler');
+  b.hidden = !annuler;
+  b.onclick = annuler ? () => { cacherToast(); annuler(); } : null;
+  document.getElementById('crs-toast').hidden = false;
+  clearTimeout(minuteurToast);
+  minuteurToast = setTimeout(cacherToast, 6000);
+}
+// Index de la ligne ajoutée ou modifiée entre deux états des données (-1 si aucune)
+function indexLigneChangee(avant, apres) {
+  const p = apres.course_en_cours ? apres.course_en_cours.panier : [];
+  const q = avant.course_en_cours ? avant.course_en_cours.panier : [];
+  for (let i = 0; i < p.length; i++) if (!q[i] || JSON.stringify(q[i]) !== JSON.stringify(p[i])) return i;
+  return -1;
+}
+// Annule le dernier ajout : seulement si rien n'a changé depuis (sinon on écraserait une autre modification)
+function annulerAjout(etatAvant, etatApres) {
+  if (donnees !== etatApres) { dire('Trop tard pour annuler : la course a changé depuis.'); return; }
+  if (enregistrerCourse(etatAvant)) dire('Ajout annulé.');
+}
+function annoncerAjout(nom, etatAvant) {
+  const etatApres = donnees;
+  const i = indexLigneChangee(etatAvant, etatApres);
+  const l = i >= 0 ? etatApres.course_en_cours.panier[i] : null;
+  montrerToast('✓ ' + nom + ' ajouté' + (l ? ' · ' + eur(l.prix_rayon) : ''), () => annulerAjout(etatAvant, etatApres));
+}
+
 function soumettre(h, creer) {
   const saisie = document.getElementById('crs-saisie');
+  const etatAvant = donnees;
   const lect = lireSaisie(saisie.value);
   if (!lect.ok) { dire(lect.erreur); return; }
   if (!h && !creer) {
@@ -651,9 +710,11 @@ function soumettre(h, creer) {
     nomAjoute = lect.nom.charAt(0).toUpperCase() + lect.nom.slice(1);
   }
   if (!res.ok) { dire(res.erreur); return; }
-  if (!enregistrerCourse(res.donnees)) return;
+  ligneMiseEnValeur = indexLigneChangee(etatAvant, res.donnees);
+  if (!enregistrerCourse(res.donnees)) { ligneMiseEnValeur = -1; return; }
   saisie.value = '';
   majSuggestions();
+  annoncerAjout(nomAjoute, etatAvant);
   let msg = '« ' + nomAjoute + ' » ajouté.';
   if (h && lect.prix !== null && lect.prix !== avant && !lect.dlc) msg += ' Prix habituel mis à jour (' + eur(avant) + ' → ' + eur(lect.prix) + ').';
   if (!h) msg += ' Nouveau produit créé dans tes habituels.';
@@ -673,6 +734,7 @@ function remplirChampsLigne(prix, qte, promo, dlc) {
   document.getElementById('lig-pct').value = promo ? String(promo.pct) : '';
   document.getElementById('lig-dlc').checked = dlc;
   document.getElementById('lig-pct-bloc').hidden = !promo;
+  majCalculLigne();
 }
 
 function ouvrirLigne(i) {
@@ -714,6 +776,23 @@ function fermerLigne() {
   aller('course');
 }
 
+// Tout le contenu d'un champ est sélectionné quand on le touche : taper « 2 » remplace le « 1 » au lieu de donner « 12 ».
+// (iOS ignore parfois select() juste après le focus : on réessaie après un court délai.)
+function toutSelectionner(champ) {
+  const f = () => { try { champ.setSelectionRange(0, champ.value.length); } catch (e) { try { champ.select(); } catch (e2) { /* ignoré */ } } };
+  champ.addEventListener('focus', () => { f(); setTimeout(f, 0); setTimeout(f, 80); });
+}
+for (const id of ['lig-prix', 'lig-qte', 'lig-pct', 'fiche-prix']) toutSelectionner(document.getElementById(id));
+
+// Calcul en direct sous les champs prix et quantité : « 2 × 1,15 € = 2,30 € »
+function majCalculLigne() {
+  const prix = prixEnCentimes(document.getElementById('lig-prix').value);
+  const qte = Number(String(document.getElementById('lig-qte').value).trim().replace(',', '.'));
+  const z = document.getElementById('lig-calcul');
+  z.textContent = (prix !== null && qte > 0 && qte <= 999) ? texteQte(qte) + ' × ' + eur(prix) + ' = ' + eur(Math.round(prix * qte)) : '';
+}
+for (const id of ['lig-prix', 'lig-qte']) document.getElementById(id).addEventListener('input', majCalculLigne);
+
 document.getElementById('lig-promo').addEventListener('change', e => {
   const actif = e.target.value !== 'none';
   document.getElementById('lig-pct-bloc').hidden = !actif;
@@ -723,7 +802,7 @@ document.getElementById('lig-promo').addEventListener('change', e => {
 document.getElementById('lig-annuler').addEventListener('click', fermerLigne);
 
 // Boutons − et + de la quantité : pas de 1 (pièce) ou de 0,1 (au kilo, reconnu au libellé « au kilo » de la fiche)
-function changerQte(sens) {
+function pasQteFeuille(sens) {
   const champ = document.getElementById('lig-qte');
   const kilo = /au kilo/.test(document.getElementById('lig-nom').textContent);
   const pas = kilo ? 0.1 : 1, mini = kilo ? 0.1 : 1;
@@ -731,9 +810,10 @@ function changerQte(sens) {
   const base = Number.isFinite(actuel) && actuel > 0 ? actuel : mini;
   const nouveau = Math.min(999, Math.max(mini, Math.round((base + sens * pas) * 10) / 10));
   champ.value = texteQte(nouveau);
+  majCalculLigne();
 }
-document.getElementById('lig-qte-moins').addEventListener('click', () => changerQte(-1));
-document.getElementById('lig-qte-plus').addEventListener('click', () => changerQte(1));
+document.getElementById('lig-qte-moins').addEventListener('click', () => pasQteFeuille(-1));
+document.getElementById('lig-qte-plus').addEventListener('click', () => pasQteFeuille(1));
 
 document.getElementById('lig-enregistrer').addEventListener('click', () => {
   const champs = {
@@ -753,9 +833,14 @@ document.getElementById('lig-enregistrer').addEventListener('click', () => {
   } else return;
   if (!res.ok) { dire(res.erreur); return; }
   const etaitNouveau = nouveauProduit !== null;
+  const etatAvant = donnees, nomNouveau = etaitNouveau ? document.getElementById('lig-nom').textContent : '';
+  const indexChange = indexLigneChangee(etatAvant, res.donnees);
   if (!enregistrerCourse(res.donnees)) return;
   if (etaitNouveau) document.getElementById('crs-saisie').value = '';
   fermerLigne();
+  ligneMiseEnValeur = indexChange;
+  rendreCourse(); // l'écran Course est maintenant visible : la ligne est surlignée et ramenée à l'écran
+  if (etaitNouveau) annoncerAjout(nomNouveau, etatAvant);
   dire(etaitNouveau ? 'Produit ajouté à la course et à tes habituels.' : 'Ligne enregistrée.');
 });
 
@@ -788,7 +873,10 @@ deuxTaps('crs-terminer', 'Terminer la course', () => {
   const res = terminerCourse(donnees);
   if (!res.ok) { dire(res.erreur); return; }
   const nb = nbArticles(c.panier), total = totalCourse(c.panier);
-  if (enregistrerCourse(res.donnees)) dire('Course enregistrée : ' + pluriel(nb, 'article') + ', ' + eur(total) + '. Pense à sauvegarder dans Réglages.');
+  finCourse = { index: res.donnees.courses.length - 1, nb, total };
+  cacherToast();
+  if (!enregistrerCourse(res.donnees)) finCourse = null;
+  else dire('Course enregistrée : ' + pluriel(nb, 'article') + ', ' + eur(total) + '. Pense à sauvegarder dans Réglages.');
 });
 deuxTaps('crs-abandonner', 'Abandonner cette course', () => {
   if (!enregistrerCourse(abandonnerCourse(donnees).donnees)) return;
@@ -935,8 +1023,8 @@ function changerStatut(cle, statut, montant) {
   }
 }
 
-// Prix et remise = rouge (à réclamer en priorité) ; pas dans ta course = gris (souvent un simple libellé à relier)
-function classeEcart(e) { return e.type === 'prix' || e.type === 'remise' ? 'rouge' : (e.type === 'absent' ? 'gris' : ''); }
+// Prix, remise et « compté en trop » = rouge (à réclamer en priorité) ; pas dans ta course = gris (souvent un simple libellé à relier)
+function classeEcart(e) { return e.type === 'prix' || e.type === 'remise' || e.type === 'trop' ? 'rouge' : (e.type === 'absent' ? 'gris' : ''); }
 
 function carteEcart(e, course) {
   const dec = decision(course, e.cle);
@@ -987,7 +1075,7 @@ function carteEcart(e, course) {
 
 // --- Coller et analyser un ticket ---------------------------------------------------
 
-document.getElementById('det-comparer').addEventListener('click', () => {
+function demarrerCollage() {
   const c = donnees.courses[courseOuverte];
   if (!c) return;
   ticketCmp = null; analyseCmp = null; confirmeCmp = false; choixCmp = new Map();
@@ -996,7 +1084,8 @@ document.getElementById('det-comparer').addEventListener('click', () => {
   document.getElementById('col-intro').textContent = 'Course du ' + dateComplete(c.date) + '. Colle le texte de ton e-ticket, du début jusqu\'à la fin du paiement : le dernier « MONTANT DU » fait foi.'
     + (c.ticket ? ' Un ticket est déjà enregistré : celui-ci le remplacera (tes décisions sur les écarts qui restent sont gardées).' : '');
   aller('coller');
-});
+}
+document.getElementById('det-comparer').addEventListener('click', demarrerCollage);
 document.getElementById('col-retour').addEventListener('click', () => { if (donnees.courses[courseOuverte]) ouvrirDetail(courseOuverte); else aller('historique'); });
 
 function analyserCollage() {
@@ -1012,14 +1101,22 @@ function analyserCollage() {
   if (a.total === null) { msg.textContent = 'La ligne « MONTANT DU » est introuvable : colle le ticket complet.'; return; }
   analyseCmp = a; ticketCmp = versTicket(a); choixCmp = new Map(); confirmeCmp = false;
   if (ticketCmp.lignes.length === 0) { msg.textContent = 'Le ticket ne contient aucun article (tout est annulé ?).'; return; }
-  msg.textContent = '';
   rendreCollage(true);
-  document.getElementById('col-resultat').hidden = false;
+  const resultat = document.getElementById('col-resultat');
+  resultat.hidden = false;
+  msg.textContent = 'Analyse faite : ' + document.getElementById('col-resume').textContent + '.';
+  // Clavier fermé (sinon il cache le résultat), puis défilement jusqu'au résultat une fois l'écran redimensionné
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const doux = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const aller_ = () => resultat.scrollIntoView({ behavior: doux ? 'smooth' : 'auto', block: 'start' });
+  requestAnimationFrame(aller_);
+  setTimeout(aller_, 350);
 }
 document.getElementById('col-analyser').addEventListener('click', analyserCollage);
 // Si le texte change après « Analyser », l'ancienne analyse ne doit plus pouvoir être enregistrée
 document.getElementById('col-texte').addEventListener('input', () => {
   ticketCmp = null; analyseCmp = null; confirmeCmp = false;
+  document.querySelector('#v-coller .msg').textContent = '';
   document.getElementById('col-resultat').hidden = true;
 });
 
@@ -1069,6 +1166,10 @@ function rendreCollage(premiere) {
   const apercu = document.getElementById('col-apercu');
   apercu.replaceChildren();
   const cmp = comparerCourse({ date: c.date, panier: c.panier, ticket: ticketCmp, reclamations: c.reclamations }, donnees.habituels, choixCmp);
+  const aRegarder = cmp.ecarts.filter(e => e.type !== 'absent');
+  const horsCourse = cmp.ecarts.length - aRegarder.length;
+  document.getElementById('col-resume').textContent = (aRegarder.length === 0 ? 'Aucun écart' : pluriel(aRegarder.length, 'écart') + ' · ' + eur(aRegarder.reduce((s, e) => s + e.montant, 0)))
+    + (horsCourse ? ' · ' + pluriel(horsCourse, 'ligne') + ' hors course' : '');
   apercu.append(ligneResume('Total attendu', eur(cmp.attendu)));
   apercu.append(ligneResume('MONTANT DU', eur(cmp.ticketTotal)));
   if (cmp.ecarts.length === 0) apercu.append(el('div', 'vide', 'Aucun écart.'));

@@ -88,7 +88,7 @@ const memeMot = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.st
 // Produit de la course le plus probable pour un libellé du ticket (ou null).
 // prix = liste des prix vus sur le ticket pour ce libellé (un même libellé peut avoir plusieurs prix).
 // Points : 1 par mot en commun avec le nom ou un libellé connu du produit ; +1,5 si un des prix est celui noté dans la course ;
-// -1 si le produit est déjà entièrement expliqué par d'autres lignes du ticket (l'ajouter ferait un « en trop »).
+// -2 si le produit est déjà entièrement expliqué par d'autres lignes du ticket (l'ajouter ferait un « en trop »).
 // Sans mot commun, un prix identique ne suffit que s'il n'y a qu'un seul candidat à ce prix.
 function proposition(libelle, prix, produits, couverts) {
   const mots = motsDe(libelle);
@@ -100,7 +100,7 @@ function proposition(libelle, prix, produits, couverts) {
     for (const m of mots) for (const x of miens) if (memeMot(m, x)) communs.add(x);
     const memePrix = h.prixCourse.some(p => prixVus.includes(p));
     const plein = (couverts.get(h.id) || 0) >= h.qteCourse;
-    notes.push({ h, mots: communs.size, memePrix, plein, note: communs.size + (memePrix ? 1.5 : 0) - (plein ? 1 : 0) });
+    notes.push({ h, mots: communs.size, memePrix, plein, note: communs.size + (memePrix ? 1.5 : 0) - (plein ? 2 : 0) });
   }
   // Candidats : les produits qui ont un mot en commun, plus (s'il est seul) le produit au même prix sans mot commun
   const memePrix = notes.filter(n => n.memePrix && !n.plein);
@@ -153,6 +153,8 @@ function lireRemise(libelle) {
 }
 
 const alnum = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Les mots d'un libellé (lettres et chiffres seulement) : « FRUI.SHO » -> FRUI, SHO
+const motsAlnum = s => String(s).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
 function prefixeCommun(a, b) { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; }
 
 // Résultat : { attendu, ticketTotal, difference, ecarts: [...], infos: [...] }
@@ -244,10 +246,14 @@ function comparerCourse(course, habituels, manuel) {
     if (montant <= 0) return;
     const h = habituels.find(x => x.id === l.habituel_id);
     const mots = [h ? h.nom : '', ...(h ? h.libelles_ticket : []), ...(parProduit.get(l.habituel_id) || []).map(u => u.libelle)].map(alnum);
-    attendues.push({ i, id: l.habituel_id, type: l.promo.type, pct: l.promo.pct, montant, mots, ticket: null, somme: 0 });
+    const ws = [...new Set(mots.length ? [h ? h.nom : '', ...(h ? h.libelles_ticket : []), ...(parProduit.get(l.habituel_id) || []).map(u => u.libelle)].flatMap(motsAlnum) : [])];
+    attendues.push({ i, id: l.habituel_id, type: l.promo.type, pct: l.promo.pct, montant, mots, ws, ticket: null, somme: 0 });
   });
   const remisesTicket = ticket.remises.map(r => Object.assign({ brut: r, pris: false, montant: Math.abs(r.montant) }, lireRemise(r.libelle)));
   const proximite = (r, a) => { const mot = alnum(r.mot); return a.mots.reduce((m, x) => Math.max(m, prefixeCommun(mot, x)), 0); };
+  // « lie » : le libellé de la remise ressemble au produit. Un mot de la remise doit être un mot du produit, ou en être
+  // le début (CASSEGRA ~ CASS.HARICOT ; BN ~ BN MINI) : 3 lettres communes au hasard (BON de BONNE MAMAN / BONDUELLE) ne suffisent pas.
+  const lie = (r, a) => motsAlnum(r.mot).some(v => a.ws.some(w => (v === w && v.length >= 2) || (v.length >= 3 && w.startsWith(v)) || (w.length >= 4 && v.startsWith(w))));
   for (const passe of [1, 2]) {
     const paires = [];
     for (const r of remisesTicket) {
@@ -255,9 +261,8 @@ function comparerCourse(course, habituels, manuel) {
       for (const a of attendues) {
         if (a.ticket !== null || a.type !== r.type) continue;
         if (passe === 1 && a.pct !== r.pct) continue;
-        const proche = proximite(r, a);
-        if (passe === 2 && proche < 3) continue; // autre pourcentage : il faut au moins que le libellé ressemble au produit
-        paires.push({ r, a, note: (r.montant === a.montant ? 100 : 0) + proche });
+        if (!lie(r, a)) continue; // une remise ne peut compenser que le produit qu'elle désigne
+        paires.push({ r, a, note: (r.montant === a.montant ? 100 : 0) + proximite(r, a) });
       }
     }
     paires.sort((x, y) => y.note - x.note);
@@ -270,46 +275,46 @@ function comparerCourse(course, habituels, manuel) {
   // les remises restantes de même type et même pourcentage s'ajoutent à celle du produit, tant qu'on n'a pas atteint l'attendu
   for (const r of remisesTicket) {
     if (r.pris || r.type === null) continue;
-    const a = attendues.filter(x => x.ticket !== null && x.type === r.type && x.pct === r.pct && x.somme < x.montant && proximite(r, x) >= 3)
+    const a = attendues.filter(x => x.ticket !== null && x.type === r.type && x.pct === r.pct && x.somme < x.montant && lie(r, x))
       .sort((x, y) => proximite(r, y) - proximite(r, x))[0];
     if (a) { r.pris = true; a.somme += r.montant; }
   }
-  // Le ticket peut imprimer UNE seule remise pour plusieurs produits de la même marque (ex. 2 pestos différents,
-  // une ligne « 2EME A -68% BARILLA » de 2,66 €) : le surplus d'un produit sert à couvrir ceux qui n'ont rien reçu.
+  // Même marque, produits différents, remises « 2e à -X % » : le ticket peut imprimer UNE seule remise pour plusieurs produits
+  // (2 pestos différents, « 2EME A -68% BARILLA » de 2,66 €) ou former les lots entre produits différents
+  // (2 pâtes à 1,98 € et 2 à 1,48 € : lots 1,98+1,48, soit -0,74 € deux fois = 1,48 € au lieu de 1,73 €).
+  // On regroupe les produits liés à une même remise et on compare le total reçu au MINIMUM possible avec des lots mélangés :
+  // au-dessus, ce n'est pas une erreur de caisse ; en dessous, un seul écart, calculé sur ce minimum.
   for (const a of attendues) {
-    if (a.ticket === null || a.somme <= a.montant) continue;
-    for (const a2 of attendues) {
-      if (a2.ticket !== null || a2.type !== a.type || a2.pct !== a.pct) continue;
-      if (a.somme - a.montant < a2.montant || proximite(a.ticket, a2) < 3) continue;
-      a.somme -= a2.montant; a2.ticket = a.ticket; a2.somme = a2.montant;
-    }
-  }
-  // Même marque, produits différents, une seule remise « 2e à -X % » : la caisse forme les lots entre produits
-  // différents (ex. 2 pâtes à 1,98 € et 2 à 1,48 € : lots 1,98+1,48 -> -0,74 €, deux fois, soit 1,48 € au lieu de 1,73 €).
-  // Si le ticket atteint au moins le MINIMUM possible avec ces lots mélangés, ce n'est pas une erreur de caisse.
-  for (const a2 of attendues) {
-    if (a2.ticket !== null || a2.type !== '2eme_remise') continue;
-    const a0 = attendues.find(x => x.ticket !== null && x.type === a2.type && x.pct === a2.pct && !x.pool && proximite(x.ticket, a2) >= 3);
-    if (!a0) continue;
-    const membres = attendues.filter(x => x === a2 || (x.ticket === a0.ticket && x.type === a0.type && x.pct === a0.pct));
+    if (a.pool || a.type !== '2eme_remise' || !(a.ticket === null || a.somme < a.montant)) continue;
+    const remisesDuType = remisesTicket.filter(r => r.type === a.type && r.pct === a.pct);
+    const liees = remisesDuType.filter(r => lie(r, a));
+    const membres = attendues.filter(x => !x.pool && x.type === a.type && x.pct === a.pct && (x === a || liees.some(r => lie(r, x))));
+    if (membres.length < 2) continue;
+    const remisesGroupe = remisesDuType.filter(r => membres.some(m => lie(r, m)));
     const unites = [];
     for (const m of membres) for (const l of course.panier) if (l.habituel_id === m.id && l.promo && l.promo.type === m.type && l.promo.pct === m.pct) for (let i = 0; i < Math.round(l.qte); i++) unites.push(l.prix_rayon);
     unites.sort((x, y) => x - y);
     let minimum = 0;
-    for (let i = 0; i < Math.floor(unites.length / 2); i++) minimum += Math.ceil(unites[i] * a0.pct / 100);
-    const recu = membres.reduce((t, m) => t + m.somme, 0);
-    if (unites.length % 2 === 0 && recu >= minimum) {
-      const piscine = { recu, attendu: membres.reduce((t, m) => t + m.montant, 0), minimum, noms: membres.map(m => nomDe(m.id)), libelle: a0.ticket.brut.libelle, dit: false };
-      for (const m of membres) { m.pool = piscine; m.ticket = a0.ticket; }
-    }
+    for (let i = 0; i < Math.floor(unites.length / 2); i++) minimum += Math.ceil(unites[i] * a.pct / 100);
+    const recu = remisesGroupe.reduce((t, r) => t + r.montant, 0);
+    const piscine = { recu, attendu: membres.reduce((t, m) => t + m.montant, 0), minimum, noms: membres.map(m => nomDe(m.id)), libelle: remisesGroupe.map(r => r.brut.libelle).join(' + ') || a.mots[0], premier: membres[0].id, deficit: recu < minimum, dit: false };
+    for (const m of membres) m.pool = piscine;
+    for (const r of remisesGroupe) r.pris = true;
   }
   for (const a of attendues) {
     const nom = nomDe(a.id);
     const etiquette = a.type === '2eme_remise' ? '2e à -' + a.pct + ' %' : '-' + a.pct + ' %';
     if (a.pool) {
-      if (!a.pool.dit) {
-        a.pool.dit = true;
-        infos.push({ texte: 'Remise « ' + a.pool.libelle + ' » partagée entre ' + a.pool.noms.join(', ') + ' : ' + eurosCmp(a.pool.recu) + ' sur le ticket pour ' + eurosCmp(a.pool.attendu) + ' attendus. Normal si la caisse a mélangé les produits dans les lots (minimum possible : ' + eurosCmp(a.pool.minimum) + ').' });
+      const p = a.pool;
+      if (!p.dit) {
+        p.dit = true;
+        if (p.deficit) {
+          ecarts.push({ cle: cleUnique('remise|' + p.premier + '|' + a.type + '|' + a.pct), type: 'remise', habituel_id: p.premier, montant: p.minimum - p.recu,
+            titre: p.noms.join(' + ') + ' : remise plus faible',
+            detail: 'Remise partagée entre ' + p.noms.join(', ') + ' : ' + eurosCmp(p.recu) + ' sur le ticket (« ' + p.libelle + ' »), au moins ' + eurosCmp(p.minimum) + ' attendus même avec des lots mélangés.' });
+        } else if (p.recu < p.attendu) {
+          infos.push({ texte: 'Remise « ' + p.libelle + ' » partagée entre ' + p.noms.join(', ') + ' : ' + eurosCmp(p.recu) + ' sur le ticket pour ' + eurosCmp(p.attendu) + ' attendus. Normal si la caisse a mélangé les produits dans les lots (minimum possible : ' + eurosCmp(p.minimum) + ').' });
+        }
       }
       continue;
     }

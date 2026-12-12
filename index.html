@@ -54,6 +54,10 @@
 
     <!-- Barre de saisie collée au-dessus des onglets -->
     <form class="barre" id="crs-form" autocomplete="off">
+      <div class="toast" id="crs-toast" role="status" aria-live="polite" hidden>
+        <span id="crs-toast-txt"></span>
+        <button type="button" id="crs-toast-annuler">Annuler</button>
+      </div>
       <div class="sug" id="crs-sug"></div>
       <div class="barre-ligne">
         <input type="text" id="crs-saisie" class="saisie" maxlength="300" enterkeyhint="done" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="Produit à ajouter" placeholder="Pâtes 1,98 · Pâtes 2x1,98 · … (50% sur le 2eme)">
@@ -73,6 +77,7 @@
       <input type="text" id="lig-qte" class="saisie" inputmode="decimal" maxlength="8" autocomplete="off">
       <button type="button" class="btn" id="lig-qte-plus" aria-label="Augmenter la quantité">+</button>
     </div>
+    <p class="sub calcul" id="lig-calcul" aria-live="polite"></p>
     <label class="champ" for="lig-promo">Promo</label>
     <select id="lig-promo" class="saisie">
       <option value="none">Aucune</option>
@@ -113,6 +118,7 @@
     <button type="button" class="big" id="col-analyser">Analyser</button>
     <div class="msg sub" role="status" aria-live="polite"></div>
     <div id="col-resultat" hidden>
+      <div class="resume-ecarts" id="col-resume"></div>
       <div class="card" id="col-controle"></div>
       <div id="col-lier-bloc" hidden>
         <h2>À relier à ta course</h2>
@@ -195,11 +201,10 @@
     <button type="button" class="btn" id="restaurer">Restaurer une sauvegarde</button>
     <input id="fichier" type="file" hidden>
     <div id="confirm-restauration" class="banner" role="alertdialog" aria-labelledby="confirm-texte" hidden>
-      <div class="t" id="confirm-texte"></div>
-      <div class="btns">
-        <button type="button" class="btn danger" id="confirm-oui">Charger ce fichier</button>
-        <button type="button" class="btn" id="confirm-non">Annuler</button>
-      </div>
+      <div class="t" id="confirm-titre">Remplacer tes données ?</div>
+      <div id="confirm-texte"></div>
+      <button type="button" class="big rouge" id="confirm-oui">Remplacer par ce fichier</button>
+      <button type="button" class="btn" id="confirm-non">Annuler</button>
     </div>
     <div class="msg sub" role="status" aria-live="polite"></div>
 

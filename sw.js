@@ -4,7 +4,7 @@
 // Changer le numéro (v2 -> v3) n'est utile que pour forcer un nettoyage complet ; les mises à jour courantes
 // se font toutes seules (voir « fetch » plus bas).
 const PREFIXE = 'anticarotte-';
-const CACHE = PREFIXE + 'v8';
+const CACHE = PREFIXE + 'v11';
 
 // Fichiers copiés sur l'iPhone pour fonctionner sans réseau
 const FICHIERS = ['./', 'index.html', 'style.css', 'donnees.js', 'ticket.js', 'habituels.js', 'course.js', 'comparaison.js', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
