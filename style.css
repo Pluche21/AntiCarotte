@@ -96,7 +96,7 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 
 /* --- Étape 6 : saisie d'une course --- */
 /* Place pour la barre de saisie fixe (suggestions + champ) au-dessus des onglets */
-#v-course { padding-bottom: 130px; }
+#v-course { padding-bottom: 190px; }
 .total { position: sticky; top: calc(env(safe-area-inset-top) + 4px); z-index: 3; margin: 0 0 14px; border-radius: 22px; padding: 14px 18px; color: #fff; background: linear-gradient(135deg, #066b4e, #0b8f6a 70%, #12a37a); display: flex; justify-content: space-between; align-items: flex-end; box-shadow: 0 8px 20px #066b4e44; }
 @media (prefers-color-scheme: dark) { .total { color: #00170e; box-shadow: none; background: linear-gradient(135deg, #34d399, #5be0b3); } }
 .total small { display: block; font-size: 13px; font-weight: 600; opacity: .9; }
@@ -151,10 +151,7 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 .info-l { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--sub); }
 .info-l:last-child { border: 0; }
 
-.ecart.rouge .mnt, .ecart.rouge .t, .ecart-l.rouge .mnt, .ecart-l.rouge .t { color: #d70015; }
-.ecart.rouge { border-left: 4px solid #d70015; padding-left: 10px; }
 .ecart.gris .t, .ecart.gris .mnt, .ecart-l.gris .t, .ecart-l.gris .mnt { color: var(--sub); font-weight: 600; }
-@media (prefers-color-scheme: dark) { .ecart.rouge .mnt, .ecart.rouge .t, .ecart-l.rouge .mnt, .ecart-l.rouge .t { color: #ff6961; } .ecart.rouge { border-left-color: #ff6961; } }
 
 /* Étape 8 : quantité avec - et + ; libellés de ticket retirables */
 .qte-pas { display: flex; align-items: center; gap: 8px; }
@@ -184,3 +181,39 @@ select.saisie { font-size: 16px; min-height: 48px; margin-bottom: 4px; }
 .banner .big { margin-top: 12px; }
 .resume-ecarts { font-size: 20px; font-weight: 800; margin: 4px 6px 12px; }
 #col-resultat { scroll-margin-top: 8px; }
+
+/* v1.1 : écarts lisibles. Orange « carotte » = une erreur de caisse trouvée (une victoire, pas une alarme) ;
+   le rouge reste réservé aux actions dangereuses (Supprimer, Effacer, Remplacer). */
+:root { --car: #C4520C; --carbg: #fdeee3; }
+@media (prefers-color-scheme: dark) { :root { --car: #FF8A3D; --carbg: #3a2210; } }
+.car-txt { color: var(--car); font-weight: 700; }
+.ecart.carotte { border-left: 4px solid var(--car); padding-left: 10px; }
+.ecart.carotte .mnt, .ecart-l.carotte .mnt { color: var(--car); }
+.etq { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; background: var(--fill); color: var(--sub); }
+.etq.carotte { background: var(--carbg); color: var(--car); }
+.ecart select { margin-top: 8px; }
+.resume-ecarts.car-txt, .resume-ecarts.ok-txt { font-weight: 800; }
+
+/* v1.1 : pastilles de saisie (quantité, promo, DLC) au-dessus des suggestions */
+.modifs { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 8px; scrollbar-width: none; }
+.modif { flex: none; white-space: nowrap; min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--fill); color: var(--txt); font-weight: 700; border: 2px solid transparent; }
+.modif.on { background: var(--carbg); color: var(--car); border-color: var(--car); }
+
+/* v1.1 : bouton armé (1er tap d'une action en deux temps) : orange et texte qui rappelle l'enjeu */
+.big.arme, .btn.arme { background: var(--car); color: #fff; box-shadow: none; }
+@media (prefers-color-scheme: dark) { .big.arme, .btn.arme { color: #1a0a00; } }
+
+/* v1.1 : « ‹ Retour » en haut des écrans secondaires */
+.retour { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: 0 0 -6px -4px; color: var(--acc); font-weight: 600; font-size: 17px; }
+
+/* v1.1 : Réglages en listes iOS */
+.liste .ligne-h { min-height: 56px; }
+.liste .fl { font-size: 22px; }
+.avance { margin: 24px 6px 0; }
+.avance summary { min-height: 44px; display: flex; align-items: center; color: var(--sub); font-weight: 600; cursor: pointer; }
+.avance .sub { margin: 4px 0 6px; }
+
+/* v1.1 : zones tactiles de 44 px minimum (recommandation Apple) */
+.step button { width: 44px; height: 44px; }
+.pastille { min-height: 44px; }
+.lib-ligne .btn { min-height: 44px; }

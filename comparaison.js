@@ -234,8 +234,10 @@ function comparerCourse(course, habituels, manuel) {
   // 3. Lignes du ticket qui ne correspondent à rien dans ta course
   for (const l of sansProduit) {
     const lib = String(l.libelle).replace(/^\*\s*/, '');
+    // libelleTicket : le libellé tel qu'on l'apprend (sans « * » ni « DC- »), pour le bouton « Relier à un produit »
     ecarts.push({ cle: cleUnique('absent|' + cleLibelle(l.libelle) + '|' + l.prix), type: 'absent', habituel_id: null, montant: l.prix,
-      titre: lib + ' : pas dans ta course', detail: 'Facturé ' + eurosCmp(l.prix) + ' sur le ticket, mais tu ne l\'avais pas noté. Si tu l\'avais oublié, choisis « Pas un écart ».' });
+      libelleTicket: lib.replace(/^DC-/i, ''),
+      titre: lib + ' : pas dans ta course', detail: 'Facturé ' + eurosCmp(l.prix) + ' sur le ticket, mais tu ne l\'avais pas noté. Pris sans le noter : « Je l\'ai bien pris ». Produit de ta course sous un autre nom : « Relier ». Jamais pris : « À réclamer ».' });
   }
 
   // 4. Remises : celles que tu attendais, contre celles du ticket
@@ -392,11 +394,34 @@ function enregistrerTicket(donnees, indexCourse, ticket, choix) {
       if (!h.libelles_ticket.some(l => cleLibelle(l) === cle) && cleLibelle(h.nom) !== cle && h.libelles_ticket.length < 20) h.libelles_ticket.push(v.libelle);
     }
   }
-  if (c.reclamations) {
-    const cles = new Set(comparerCourse(c, d.habituels).ecarts.map(e => e.cle));
-    c.reclamations = c.reclamations.filter(r => cles.has(r.cle));
-    if (!c.reclamations.length) delete c.reclamations;
+  nettoyerDecisions(c, d.habituels);
+  return { ok: true, donnees: d };
+}
+
+// Retire les décisions d'une course dont l'écart n'existe plus (après un nouveau ticket ou un libellé relié)
+function nettoyerDecisions(c, habituels) {
+  if (!c.reclamations) return;
+  const cles = new Set(comparerCourse(c, habituels).ecarts.map(e => e.cle));
+  c.reclamations = c.reclamations.filter(r => cles.has(r.cle));
+  if (!c.reclamations.length) delete c.reclamations;
+}
+
+// « Relier à un produit » depuis un écart « pas dans ta course » d'une course déjà comparée :
+// le libellé du ticket est appris par le produit choisi (même règle qu'à l'enregistrement du ticket, 20 au maximum).
+// L'écart « pas dans ta course » disparaît ; un éventuel « compté en trop » ou « plus cher » apparaît à sa place.
+function relierLibelle(donnees, indexCourse, libelle, habituelId) {
+  const d = copierCmp(donnees);
+  const c = d.courses[indexCourse];
+  if (!c || !c.ticket) return { ok: false, erreur: 'Course introuvable.' };
+  const h = d.habituels.find(x => x.id === habituelId);
+  if (!h || !c.panier.some(l => l.habituel_id === habituelId)) return { ok: false, erreur: 'Choisis un produit de cette course.' };
+  const cle = cleLibelle(libelle);
+  if (!cle) return { ok: false, erreur: 'Libellé vide.' };
+  if (!h.libelles_ticket.some(l => cleLibelle(l) === cle) && cleLibelle(h.nom) !== cle) {
+    if (h.libelles_ticket.length >= 20) return { ok: false, erreur: '« ' + h.nom + ' » a déjà 20 libellés appris : retires-en un dans sa fiche (Réglages > Produits habituels).' };
+    h.libelles_ticket.push(String(libelle).slice(0, 200));
   }
+  nettoyerDecisions(c, d.habituels);
   return { ok: true, donnees: d };
 }
 
@@ -433,5 +458,5 @@ function bilan(donnees) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { versTicket, cleLibelle, aRapprocher, nettoyerTicket, proposition, comparerCourse, fixerStatut, montantEnCentimes, enregistrerTicket, resumeCourse, bilan, decision, indexAlias };
+  module.exports = { versTicket, cleLibelle, aRapprocher, nettoyerTicket, proposition, comparerCourse, fixerStatut, montantEnCentimes, enregistrerTicket, resumeCourse, bilan, decision, indexAlias, relierLibelle };
 }

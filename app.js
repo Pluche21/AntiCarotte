@@ -223,33 +223,26 @@ document.getElementById('fichier').addEventListener('change', e => {
   e.target.value = ''; // permet de rechoisir le même fichier
 });
 
-// Bouton « deux taps » : le 1er demande confirmation, le 2e (dans les 4 s) exécute
-function deuxTaps(id, libelle, action) {
+// Bouton « deux taps » : le 1er arme le bouton (orange + rappel de ce qui va se passer), le 2e (dans les 4 s) exécute.
+// confirmation : texte affiché pendant l'attente, ou fonction qui le calcule au moment du tap (ex. nombre d'articles).
+function armer(bouton, texte) { bouton.textContent = texte; bouton.classList.add('arme'); }
+function desarmer(bouton, libelle) { bouton.textContent = libelle; bouton.classList.remove('arme'); }
+function deuxTaps(id, libelle, action, confirmation) {
   const bouton = document.getElementById(id);
   let attente = null;
   bouton.addEventListener('click', () => {
     if (attente === null) {
-      bouton.textContent = 'Toucher encore pour confirmer';
-      attente = setTimeout(() => { attente = null; bouton.textContent = libelle; }, 4000);
+      const t = typeof confirmation === 'function' ? confirmation() : confirmation;
+      armer(bouton, t || 'Toucher encore pour confirmer');
+      attente = setTimeout(() => { attente = null; desarmer(bouton, libelle); }, 4000);
       return;
     }
     clearTimeout(attente);
     attente = null;
-    bouton.textContent = libelle;
+    desarmer(bouton, libelle);
     action();
   });
 }
-
-deuxTaps('exemple', 'Charger un exemple fictif', () => {
-  const ex = exempleFictif();
-  copieDeSecours();
-  if (!enregistrerDonnees(ex)) { dire('Enregistrement impossible : données inchangées.'); return; }
-  donnees = ex;
-  finCourse = null;
-  fermerConfirmation();
-  majAffichage();
-  dire('Exemple fictif chargé : ' + pluriel(ex.habituels.length, 'produit') + ' et ' + pluriel(ex.courses.length, 'course') + '.');
-});
 
 deuxTaps('effacer', 'Effacer toutes les données', () => {
   if (!effacerDonnees()) { dire('Effacement impossible : données inchangées.'); return; }
@@ -258,7 +251,7 @@ deuxTaps('effacer', 'Effacer toutes les données', () => {
   fermerConfirmation();
   majAffichage();
   dire('Toutes les données ont été effacées.');
-});
+}, 'Confirmer : tout effacer (une copie de secours est gardée)');
 
 // ============================================================================
 // Étape 4 : import d'un ticket (l'analyse du texte est dans ticket.js)
@@ -307,7 +300,9 @@ function rendreApercu() {
     case_.disabled = !l.cochable;
     case_.addEventListener('change', () => { l.coche = case_.checked; majBoutonAjout(); });
     const n = el('div', 'n');
-    n.append(el('div', 't', l.libelle));
+    const connu = l.hId ? donnees.habituels.find(h => h.id === l.hId) : null;
+    n.append(el('div', 't', connu ? connu.nom : nomLisible(l.libelle)));
+    if (!connu || connu.nom !== l.libelle) n.append(el('div', 'sub', 'Sur le ticket : ' + l.libelle));
     let detail = LIBELLES_ETAT[l.etat === 'identique' && l.rafraichir ? 'rafraichir' : l.etat];
     if (l.etat === 'change' || l.etat === 'ancien') detail += ' (avant : ' + eur(l.ancienPrix) + ')';
     if (l.plusieursPrix) detail += ' · plusieurs prix sur ce ticket, le plus fréquent est retenu';
@@ -505,14 +500,14 @@ let suppressionArmee = null, minuteurSuppression = null;
 function desarmerSuppression() {
   clearTimeout(minuteurSuppression);
   suppressionArmee = null;
-  document.getElementById('fiche-supprimer').textContent = 'Supprimer ce produit';
+  desarmer(document.getElementById('fiche-supprimer'), 'Supprimer ce produit');
 }
 document.getElementById('fiche-supprimer').addEventListener('click', () => {
   if (ficheId === null) return;
   if (suppressionArmee !== ficheId) {
     desarmerSuppression();
     suppressionArmee = ficheId;
-    document.getElementById('fiche-supprimer').textContent = 'Toucher encore pour confirmer';
+    armer(document.getElementById('fiche-supprimer'), 'Confirmer : supprimer « ' + document.getElementById('fiche-nom').value + ' »');
     minuteurSuppression = setTimeout(desarmerSuppression, 4000);
     return;
   }
@@ -632,8 +627,46 @@ function bougerQte(i, sens) {
   enregistrerCourse(res.donnees);
 }
 
+// --- Pastilles de saisie : quantité, promo « 2e à -X % », DLC courte, sans rien taper de spécial ---
+// Elles complètent la saisie (« Pâtes » + ×2 + 2e −68 % = « Pâtes 2x… (68% sur le 2eme) »).
+// Ce qui est écrit dans le texte reste prioritaire. Remises à zéro après chaque ajout.
+let modifs = { qte: 1, pct: 0, dlc: false };
+function viderModifs() { modifs = { qte: 1, pct: 0, dlc: false }; rendreModifs(); }
+function rendreModifs() {
+  const zone = document.getElementById('crs-modifs');
+  zone.replaceChildren();
+  zone.hidden = !nomPartiel(document.getElementById('crs-saisie').value);
+  if (zone.hidden) return;
+  const pastille = (texte, actif, aria, action) => {
+    const b = el('button', 'modif' + (actif ? ' on' : ''), texte);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', actif ? 'true' : 'false');
+    b.setAttribute('aria-label', aria);
+    b.addEventListener('mousedown', e => e.preventDefault()); // garde le clavier ouvert
+    b.addEventListener('click', () => { action(); rendreModifs(); });
+    zone.append(b);
+  };
+  // ×2, puis ×3, ×4, puis retour à 1 : un seul bouton pour les quantités courantes
+  pastille('×' + (modifs.qte > 1 ? modifs.qte : 2), modifs.qte > 1, 'Quantité : ' + modifs.qte + '. Toucher pour augmenter (jusqu\'à 4, puis retour à 1)',
+    () => { modifs.qte = modifs.qte >= 4 ? 1 : modifs.qte + 1; });
+  for (const pct of [50, 68]) {
+    pastille('2e −' + pct + ' %', modifs.pct === pct, 'Promo 2e article à moins ' + pct + ' pour cent',
+      () => { modifs.pct = modifs.pct === pct ? 0 : pct; if (modifs.pct && modifs.qte < 2) modifs.qte = 2; });
+  }
+  pastille('DLC', modifs.dlc, 'DLC courte (prix du paquet, ne change pas le prix habituel)', () => { modifs.dlc = !modifs.dlc; });
+}
+// Applique les pastilles à la saisie lue (seulement ce que le texte ne précise pas déjà)
+function avecModifs(lect) {
+  const r = { ...lect };
+  if (r.qte === null && modifs.qte > 1) r.qte = modifs.qte;
+  if (!r.promo && modifs.pct) r.promo = { type: '2eme_remise', pct: modifs.pct };
+  if (modifs.dlc) r.dlc = true;
+  return r;
+}
+
 // --- Barre de saisie et suggestions ---
 function majSuggestions() {
+  rendreModifs();
   const zone = document.getElementById('crs-sug');
   zone.replaceChildren();
   const texte = document.getElementById('crs-saisie').value;
@@ -687,16 +720,18 @@ function annoncerAjout(nom, etatAvant) {
 function soumettre(h, creer) {
   const saisie = document.getElementById('crs-saisie');
   const etatAvant = donnees;
-  const lect = lireSaisie(saisie.value);
-  if (!lect.ok) { dire(lect.erreur); return; }
+  const lu = lireSaisie(saisie.value);
+  if (!lu.ok) { dire(lu.erreur); return; }
+  const lect = avecModifs(lu);
   if (!h && !creer) {
     h = trouverExact(donnees.habituels, lect.nom);
     if (!h) {
-      if (suggestions(donnees.habituels, saisie.value, 1).length > 0) {
+      const sug = suggestions(donnees.habituels, saisie.value, 2);
+      if (sug.length === 1) h = sug[0]; // Entrée avec une seule suggestion : on la prend
+      else if (sug.length > 1) {
         dire('« ' + lect.nom + ' » n\'est pas dans tes habituels : touche une suggestion, ou « Créer ».');
         return;
-      }
-      creer = true;
+      } else creer = true;
     }
   }
   let res, nomAjoute, avant = null;
@@ -705,7 +740,7 @@ function soumettre(h, creer) {
     res = ajouterProduit(donnees, h.id, lect, dateDuJour());
     nomAjoute = h.nom;
   } else {
-    if (lect.prix === null) { ouvrirLigneNouveau(lect); return; } // pas de prix : on le demande
+    if (lect.prix === null) { ouvrirLigneNouveau(lect); viderModifs(); return; } // pas de prix : on le demande (pastilles déjà reportées)
     res = creerEtAjouter(donnees, lect, dateDuJour());
     nomAjoute = lect.nom.charAt(0).toUpperCase() + lect.nom.slice(1);
   }
@@ -713,6 +748,7 @@ function soumettre(h, creer) {
   ligneMiseEnValeur = indexLigneChangee(etatAvant, res.donnees);
   if (!enregistrerCourse(res.donnees)) { ligneMiseEnValeur = -1; return; }
   saisie.value = '';
+  modifs = { qte: 1, pct: 0, dlc: false };
   majSuggestions();
   annoncerAjout(nomAjoute, etatAvant);
   let msg = '« ' + nomAjoute + ' » ajouté.';
@@ -848,14 +884,14 @@ document.getElementById('lig-enregistrer').addEventListener('click', () => {
 function desarmerLigne() {
   clearTimeout(minuteurLigne);
   ligneArmee = null;
-  document.getElementById('lig-supprimer').textContent = 'Supprimer cette ligne';
+  desarmer(document.getElementById('lig-supprimer'), 'Supprimer cette ligne');
 }
 document.getElementById('lig-supprimer').addEventListener('click', () => {
   if (ligneIndex === null) return;
   if (ligneArmee !== ligneIndex) {
     desarmerLigne();
     ligneArmee = ligneIndex;
-    document.getElementById('lig-supprimer').textContent = 'Toucher encore pour confirmer';
+    armer(document.getElementById('lig-supprimer'), 'Confirmer : supprimer ' + document.getElementById('lig-nom').textContent);
     minuteurLigne = setTimeout(desarmerLigne, 4000);
     return;
   }
@@ -877,10 +913,16 @@ deuxTaps('crs-terminer', 'Terminer la course', () => {
   cacherToast();
   if (!enregistrerCourse(res.donnees)) finCourse = null;
   else dire('Course enregistrée : ' + pluriel(nb, 'article') + ', ' + eur(total) + '. Pense à sauvegarder dans Réglages.');
+}, () => {
+  const p = donnees.course_en_cours ? donnees.course_en_cours.panier : [];
+  return 'Confirmer : terminer (' + pluriel(nbArticles(p), 'article') + ', ' + eur(totalCourse(p)) + ')';
 });
 deuxTaps('crs-abandonner', 'Abandonner cette course', () => {
   if (!enregistrerCourse(abandonnerCourse(donnees).donnees)) return;
   dire('Course abandonnée.');
+}, () => {
+  const p = donnees.course_en_cours ? donnees.course_en_cours.panier : [];
+  return 'Confirmer : abandonner (' + pluriel(nbArticles(p), 'article') + ' perdus)';
 });
 
 // Au retour au premier plan (app de l'écran d'accueil reprise sans rechargement), on recalcule le rappel
@@ -942,6 +984,7 @@ function rendreHistorique() {
 function ouvrirDetail(i) {
   courseOuverte = i;
   remboursementOuvert = null;
+  relierOuvert = null;
   rendreDetail();
   aller('detail');
 }
@@ -972,11 +1015,10 @@ function rendreDetail() {
   const cmp = comparerCourse(c, donnees.habituels);
   resume.append(ligneResume('MONTANT DU sur le ticket', eur(cmp.ticketTotal)));
   const d = cmp.difference;
-  resume.append(ligneResume('Différence', (d > 0 ? '+' : d < 0 ? '-' : '') + eur(Math.abs(d)), d > 0 ? 'ko-txt' : 'ok-txt'));
+  resume.append(ligneResume('Différence', (d > 0 ? '+' : d < 0 ? '-' : '') + eur(Math.abs(d)), d > 0 ? 'car-txt' : 'ok-txt'));
 
-  if (cmp.ecarts.length === 0) {
-    zone.append(el('div', 'vide', 'Aucun écart : ta course correspond au ticket.'));
-  } else {
+  zone.append(enTeteEcarts(cmp.ecarts, c));
+  if (cmp.ecarts.length > 0) {
     zone.append(el('h2', '', pluriel(cmp.ecarts.length, 'écart') + ' à examiner'));
     const carte = el('div', 'card');
     for (const e of cmp.ecarts) carte.append(carteEcart(e, c));
@@ -1015,6 +1057,7 @@ function changerStatut(cle, statut, montant) {
   const res = fixerStatut(donnees, courseOuverte, cle, statut, montant);
   if (!res.ok) { dire(res.erreur); return; }
   remboursementOuvert = null;
+  relierOuvert = null;
   if (!enregistrerCourse(res.donnees)) return; // réaffiche l'écran détail
   rendreDetail();
   // Le bouton tapé a disparu : on redonne le focus à l'écart modifié (VoiceOver garde sa place)
@@ -1023,18 +1066,79 @@ function changerStatut(cle, statut, montant) {
   }
 }
 
-// Prix, remise et « compté en trop » = rouge (à réclamer en priorité) ; pas dans ta course = gris (souvent un simple libellé à relier)
-function classeEcart(e) { return e.type === 'prix' || e.type === 'remise' || e.type === 'trop' ? 'rouge' : (e.type === 'absent' ? 'gris' : ''); }
+// Prix, remise et « compté en trop » = orange carotte (une carotte trouvée : à réclamer) ;
+// pas dans ta course = gris (souvent un simple libellé à relier, ou un article pris sans le noter)
+function classeEcart(e) { return e.type === 'prix' || e.type === 'remise' || e.type === 'trop' ? 'carotte' : (e.type === 'absent' ? 'gris' : ''); }
+const TYPES_ECART = { prix: 'Prix', remise: 'Remise', trop: 'Compté en trop', absent: 'Hors course' };
+function etiquetteEcart(e) { return el('span', 'etq ' + classeEcart(e), TYPES_ECART[e.type] || ''); }
+
+// En-tête de l'écran détail : ce qu'il y a à réclamer, d'un coup d'œil.
+// Compte les écarts non écartés (« Pas un écart » / « Je l'ai bien pris » exclus) ; un « hors course » ne compte
+// que si tu l'as passé « À réclamer » (il est souvent un simple libellé à relier).
+function enTeteEcarts(ecarts, course) {
+  const compte = [], aVerifier = [];
+  for (const e of ecarts) {
+    const dec = decision(course, e.cle);
+    if (dec && dec.statut === 'pas_ecart') continue;
+    if (e.type === 'absent' && !dec) { aVerifier.push(e); continue; }
+    compte.push(e);
+  }
+  const bloc = el('div', 'resume-ecarts');
+  if (compte.length) {
+    bloc.classList.add('car-txt');
+    bloc.textContent = 'À réclamer : ' + pluriel(compte.length, 'écart') + ' · ' + eur(compte.reduce((s, e) => s + e.montant, 0));
+  } else if (aVerifier.length === 0) {
+    bloc.classList.add('ok-txt');
+    bloc.textContent = 'Course parfaite : pas une carotte ✓';
+  } else {
+    bloc.textContent = 'Rien à réclamer pour l\'instant';
+  }
+  if (aVerifier.length) {
+    const wrap = el('div');
+    wrap.append(bloc, el('p', 'sub', pluriel(aVerifier.length, 'ligne') + ' du ticket hors de ta course à vérifier ci-dessous.'));
+    return wrap;
+  }
+  return bloc;
+}
+
+// Produits de la course, triés par nom (pour relier une ligne du ticket)
+function produitsDeLaCourse(course) {
+  const ids = [...new Set(course.panier.map(l => l.habituel_id))];
+  return ids.map(id => donnees.habituels.find(h => h.id === id)).filter(Boolean).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+}
+
+let relierOuvert = null; // clé de l'écart « hors course » dont on choisit le produit
+
+function relierEcart(e, id) {
+  const res = relierLibelle(donnees, courseOuverte, e.libelleTicket, id);
+  if (!res.ok) { dire(res.erreur); return; }
+  relierOuvert = null;
+  if (!enregistrerCourse(res.donnees)) return;
+  rendreDetail();
+  const h = donnees.habituels.find(x => x.id === id);
+  dire('« ' + e.libelleTicket + ' » relié à « ' + (h ? h.nom : '?') + ' » : l\'app s\'en souviendra. Pense à sauvegarder dans Réglages.');
+}
 
 function carteEcart(e, course) {
   const dec = decision(course, e.cle);
   const bloc = el('div', 'ecart ' + classeEcart(e));
   bloc.dataset.cle = e.cle;
   const tete = el('div', 'tete');
-  tete.append(el('div', 't', e.titre), el('div', 'mnt', eur(e.montant)));
+  const titre = el('div', 't');
+  titre.append(etiquetteEcart(e), el('span', '', e.titre));
+  tete.append(titre, el('div', 'mnt', eur(e.montant)));
   bloc.append(tete, el('div', 'sub', e.detail));
   const actions = el('div', 'actions');
-  if (remboursementOuvert === e.cle) {
+  if (relierOuvert === e.cle && !dec) {
+    const sel = el('select', 'saisie');
+    sel.setAttribute('aria-label', 'Produit de ta course pour ' + e.libelleTicket);
+    sel.append(new Option('Choisis le produit…', ''));
+    for (const h of produitsDeLaCourse(course)) sel.append(new Option(h.nom, h.id));
+    bloc.append(el('div', 'etat', 'Quel produit de ta course est « ' + e.libelleTicket + ' » ?'), sel);
+    actions.append(
+      bouton('Relier', 'pri', () => { if (!sel.value) { dire('Choisis d\'abord un produit.'); return; } relierEcart(e, sel.value); }, 'Relier au produit choisi'),
+      bouton('Annuler', '', () => { relierOuvert = null; rendreDetail(); }));
+  } else if (remboursementOuvert === e.cle) {
     bloc.append(el('div', 'etat', 'Montant remboursé par le magasin (€)'));
     const champ = el('input', 'saisie');
     champ.type = 'text'; champ.inputMode = 'decimal'; champ.maxLength = 10; champ.autocomplete = 'off';
@@ -1047,12 +1151,17 @@ function carteEcart(e, course) {
         changerStatut(e.cle, 'rembourse', m);
       }, 'Valider le remboursement'),
       bouton('Annuler', '', () => { remboursementOuvert = null; rendreDetail(); }));
+  } else if (!dec && e.type === 'absent') {
+    actions.append(
+      bouton('Relier à un produit', 'pri', () => { relierOuvert = e.cle; remboursementOuvert = null; rendreDetail(); }, 'Relier à un produit de ta course : ' + e.titre),
+      bouton('Je l\'ai bien pris', '', () => changerStatut(e.cle, 'pas_ecart'), 'Je l\'ai bien pris : ' + e.titre),
+      bouton('À réclamer', '', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre));
   } else if (!dec) {
     actions.append(
       bouton('À réclamer', 'pri', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre),
       bouton('Pas un écart', '', () => changerStatut(e.cle, 'pas_ecart'), 'Pas un écart : ' + e.titre));
   } else if (dec.statut === 'a_reclamer') {
-    bloc.append(el('div', 'etat ko-txt', 'À réclamer à l\'accueil'));
+    bloc.append(el('div', 'etat car-txt', 'À réclamer à l\'accueil'));
     actions.append(
       bouton('Remboursé', 'pri', () => { remboursementOuvert = e.cle; rendreDetail(); }, 'Remboursé : ' + e.titre),
       bouton('Refusé', '', () => changerStatut(e.cle, 'refuse'), 'Refusé : ' + e.titre),
@@ -1066,7 +1175,7 @@ function carteEcart(e, course) {
     bloc.append(el('div', 'etat', 'Refusé par le magasin'));
     actions.append(bouton('Remettre en attente', '', () => changerStatut(e.cle, 'a_reclamer'), 'Remettre en attente : ' + e.titre));
   } else {
-    bloc.append(el('div', 'etat', 'Pas un écart'));
+    bloc.append(el('div', 'etat', e.type === 'absent' ? 'Pris sans le noter' : 'Pas un écart'));
     actions.append(bouton('Annuler', '', () => changerStatut(e.cle, null), 'Remettre à décider : ' + e.titre));
   }
   bloc.append(actions);
@@ -1176,7 +1285,9 @@ function rendreCollage(premiere) {
   for (const e of cmp.ecarts) {
     const r = el('div', 'row ecart-l ' + classeEcart(e));
     const n = el('div', 'n');
-    n.append(el('div', 't', e.titre), el('div', 'sub', e.detail));
+    const t = el('div', 't');
+    t.append(etiquetteEcart(e), el('span', '', e.titre));
+    n.append(t, el('div', 'sub', e.detail));
     r.append(n, el('div', 'mnt', eur(e.montant)));
     apercu.append(r);
   }
@@ -1198,5 +1309,10 @@ document.getElementById('col-enregistrer').addEventListener('click', () => {
   ouvrirDetail(i);
   dire('Comparaison enregistrée. Pense à sauvegarder dans Réglages.');
 });
+
+// « ‹ Retour » en haut des écrans secondaires : déclenche le bouton de retour du bas (même comportement)
+for (const b of document.querySelectorAll('.retour[data-retour]')) {
+  b.addEventListener('click', () => { const cible = document.getElementById(b.dataset.retour); if (cible) cible.click(); });
+}
 
 majAffichage();

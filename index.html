@@ -58,6 +58,7 @@
         <span id="crs-toast-txt"></span>
         <button type="button" id="crs-toast-annuler">Annuler</button>
       </div>
+      <div class="modifs" id="crs-modifs" role="group" aria-label="Quantité, promo, DLC" hidden></div>
       <div class="sug" id="crs-sug"></div>
       <div class="barre-ligne">
         <input type="text" id="crs-saisie" class="saisie" maxlength="300" enterkeyhint="done" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="Produit à ajouter" placeholder="Pâtes 1,98 · Pâtes 2x1,98 · … (50% sur le 2eme)">
@@ -67,6 +68,7 @@
   </section>
 
   <section id="v-ligne" hidden>
+    <button type="button" class="retour" data-retour="lig-annuler">‹ Course</button>
     <h1 id="lig-titre">Modifier la ligne</h1>
     <p class="sub" id="lig-nom"></p>
     <label class="champ" for="lig-prix">Prix en rayon (€, par pièce ou par kilo)</label>
@@ -102,15 +104,17 @@
   </section>
 
   <section id="v-detail" hidden>
+    <button type="button" class="retour" data-retour="det-retour">‹ Historique</button>
     <h1 id="det-titre">Course</h1>
     <div class="card" id="det-resume"></div>
     <button type="button" class="big" id="det-comparer">Comparer au ticket</button>
     <div id="det-resultat"></div>
     <div class="msg sub" role="status" aria-live="polite"></div>
-    <button type="button" class="btn" data-go="historique">Retour à l'historique</button>
+    <button type="button" class="btn" id="det-retour" data-go="historique">Retour à l'historique</button>
   </section>
 
   <section id="v-coller" hidden>
+    <button type="button" class="retour" data-retour="col-retour">‹ Course</button>
     <h1>Comparer au ticket</h1>
     <p class="sub" id="col-intro"></p>
     <label class="champ" for="col-texte">Texte du ticket</label>
@@ -133,6 +137,7 @@
   </section>
 
   <section id="v-import" hidden>
+    <button type="button" class="retour" data-retour="imp-retour">‹ Réglages</button>
     <h1>Importer un ticket</h1>
     <p class="sub">Colle le texte de ton e-ticket, depuis la première ligne jusqu'à la ligne « MONTANT DU » (inutile d'aller plus loin). Les produits trouvés iront dans tes produits habituels.</p>
     <label class="champ" for="imp-date">Date du ticket</label>
@@ -151,19 +156,21 @@
       </div>
       <button type="button" class="big" id="imp-ajouter">Ajouter</button>
     </div>
-    <button type="button" class="btn" data-go="reglages">Retour aux réglages</button>
+    <button type="button" class="btn" id="imp-retour" data-go="reglages">Retour aux réglages</button>
   </section>
 
   <section id="v-habituels" hidden>
+    <button type="button" class="retour" data-retour="hab-retour">‹ Réglages</button>
     <h1>Produits habituels</h1>
     <label class="champ" for="hab-recherche">Rechercher (nom ou rayon)</label>
     <input type="search" id="hab-recherche" class="saisie" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="100" placeholder="Rechercher">
     <div class="msg sub" role="status" aria-live="polite"></div>
     <div id="hab-liste"></div>
-    <button type="button" class="btn" data-go="reglages">Retour aux réglages</button>
+    <button type="button" class="btn" id="hab-retour" data-go="reglages">Retour aux réglages</button>
   </section>
 
   <section id="v-fiche" hidden>
+    <button type="button" class="retour" data-retour="fiche-annuler">‹ Produits</button>
     <h1>Modifier le produit</h1>
     <label class="champ" for="fiche-nom">Nom</label>
     <input type="text" id="fiche-nom" class="saisie" maxlength="200" autocapitalize="sentences" autocorrect="off" spellcheck="false">
@@ -184,21 +191,13 @@
 
   <section id="v-reglages" hidden>
     <h1>Réglages</h1>
-    <div class="card">
-      <div class="row"><div class="n"><div class="t">Mode hors ligne</div><div class="sub">L'app s'ouvre sans réseau</div></div><span class="st" id="st-hors-ligne">Vérification…</span></div>
-      <div class="row"><div class="n"><div class="t">Connexion</div></div><span class="st" id="st-reseau">…</span></div>
-      <div class="row"><div class="n"><div class="t">Version de l'app</div></div><span class="sub" id="version">…</span></div>
-    </div>
-    <h2>Données</h2>
-    <div class="card">
+
+    <h2>Mes données</h2>
+    <div class="card liste">
       <div class="row"><div class="n"><div class="t">Contenu</div></div><span class="sub" id="contenu">…</span></div>
-      <div class="row"><div class="n"><div class="t">Dernière sauvegarde</div></div><span class="sub" id="derniere">…</span></div>
-      <div class="row"><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
+      <button type="button" class="ligne-h" id="sauvegarder"><div class="n"><div class="t">Sauvegarder</div><div class="sub">Dernière : <span id="derniere">…</span></div></div><span class="fl" aria-hidden="true">›</span></button>
+      <button type="button" class="ligne-h" id="restaurer"><div class="n"><div class="t">Restaurer une sauvegarde</div><div class="sub">Remplace tes données par un fichier</div></div><span class="fl" aria-hidden="true">›</span></button>
     </div>
-    <button type="button" class="big" data-go="habituels">Gérer mes produits habituels</button>
-    <button type="button" class="big" data-go="import">Importer un ticket de caisse</button>
-    <button type="button" class="big" id="sauvegarder">Sauvegarder</button>
-    <button type="button" class="btn" id="restaurer">Restaurer une sauvegarde</button>
     <input id="fichier" type="file" hidden>
     <div id="confirm-restauration" class="banner" role="alertdialog" aria-labelledby="confirm-texte" hidden>
       <div class="t" id="confirm-titre">Remplacer tes données ?</div>
@@ -208,10 +207,25 @@
     </div>
     <div class="msg sub" role="status" aria-live="polite"></div>
 
-    <h2>Zone de test</h2>
-    <p class="sub">Pour essayer la sauvegarde avec des produits fictifs. Chaque bouton remplace toutes tes données : touche-le deux fois pour confirmer.</p>
-    <button type="button" class="btn" id="exemple">Charger un exemple fictif</button>
-    <button type="button" class="btn danger" id="effacer">Effacer toutes les données</button>
+    <h2>Produits</h2>
+    <div class="card liste">
+      <button type="button" class="ligne-h" data-go="habituels"><div class="n"><div class="t">Produits habituels</div><div class="sub">Noms, rayons, prix, libellés appris</div></div><span class="fl" aria-hidden="true">›</span></button>
+      <button type="button" class="ligne-h" data-go="import"><div class="n"><div class="t">Importer un ticket de caisse</div><div class="sub">Ajoute ou met à jour tes produits</div></div><span class="fl" aria-hidden="true">›</span></button>
+    </div>
+
+    <h2>À propos</h2>
+    <div class="card">
+      <div class="row"><div class="n"><div class="t">Mode hors ligne</div><div class="sub">L'app s'ouvre sans réseau</div></div><span class="st" id="st-hors-ligne">Vérification…</span></div>
+      <div class="row"><div class="n"><div class="t">Connexion</div></div><span class="st" id="st-reseau">…</span></div>
+      <div class="row"><div class="n"><div class="t">Version de l'app</div></div><span class="sub" id="version">…</span></div>
+      <div class="row"><div class="n"><div class="t">Stockage Safari</div></div><span class="st" id="st-stockage">…</span></div>
+    </div>
+
+    <details class="avance">
+      <summary>Avancé</summary>
+      <p class="sub">Efface tout ce que l'app contient sur cet iPhone. Sauvegarde d'abord. Touche deux fois pour confirmer.</p>
+      <button type="button" class="btn danger" id="effacer">Effacer toutes les données</button>
+    </details>
   </section>
 
 </main>

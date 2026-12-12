@@ -160,6 +160,13 @@ function idLibre(ids) {
   return 'h' + n;
 }
 
+// Nom lisible pour un nouveau produit : « PAT EMMENTAL RAPE ZI » -> « Pat emmental rape zi ».
+// Le libellé d'origine reste dans libelles_ticket (c'est lui qui sert à reconnaître le produit sur le ticket).
+function nomLisible(libelle) {
+  const t = String(libelle).replace(/^\*\s*/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : String(libelle);
+}
+
 // Applique les lignes cochées à une COPIE des habituels. Renvoie la copie.
 function appliquer(habituels, lignes, dateTicket) {
   const copie = JSON.parse(JSON.stringify(habituels));
@@ -169,7 +176,7 @@ function appliquer(habituels, lignes, dateTicket) {
     if (l.etat === 'nouveau') {
       const id = idLibre(ids);
       ids.add(id);
-      copie.push({ id, nom: l.libelle, libelles_ticket: [l.libelle], unite: 'piece', rayon: '', prix_rayon: l.prix, prix_date: dateTicket });
+      copie.push({ id, nom: nomLisible(l.libelle), libelles_ticket: [l.libelle], unite: 'piece', rayon: '', prix_rayon: l.prix, prix_date: dateTicket });
     } else if (l.etat === 'identique') {
       const h = copie.find(x => x.id === l.hId);
       if (h) h.prix_date = dateTicket;
@@ -185,5 +192,5 @@ function appliquer(habituels, lignes, dateTicket) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { analyserTicket, comparer, appliquer, enCentimes, normaliser };
+  module.exports = { analyserTicket, comparer, appliquer, enCentimes, normaliser, nomLisible };
 }
