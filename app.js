@@ -3,17 +3,22 @@
 // --- Navigation par onglets -------------------------------------------------
 const ECRANS = ['accueil', 'course', 'historique', 'detail', 'coller', 'reglages', 'import', 'habituels', 'fiche', 'ligne'];
 
+let ecranPrecedent = null;
 function aller(nom) {
   if (!ECRANS.includes(nom)) return;
+  const feuille = nom === 'ligne'; // « Modifier la ligne » est une feuille posée sur l'écran Course
+  const retourDeFeuille = nom === 'course' && ecranPrecedent === 'ligne'; // on garde la place dans la liste
   for (const e of ECRANS) {
-    document.getElementById('v-' + e).hidden = (e !== nom);
+    document.getElementById('v-' + e).hidden = (e !== nom) && !(feuille && e === 'course');
   }
+  document.body.classList.toggle('feuille-ouverte', feuille);
+  ecranPrecedent = nom;
   for (const b of document.querySelectorAll('.tabs button')) {
     const actif = b.dataset.go === nom || (['import', 'habituels', 'fiche'].includes(nom) && b.dataset.go === 'reglages') || (nom === 'ligne' && b.dataset.go === 'course') || (['detail', 'coller'].includes(nom) && b.dataset.go === 'historique');
     b.classList.toggle('on', actif);
     if (actif) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  window.scrollTo(0, 0);
+  if (!feuille && !retourDeFeuille) window.scrollTo(0, 0);
   for (const el of document.querySelectorAll('.msg')) el.textContent = ''; // pas de vieux message à l'ouverture d'un écran
   // Place le focus sur le titre : un lecteur d'écran annonce le nouvel écran
   const titre = document.querySelector('#v-' + nom + ' h1');
@@ -99,9 +104,9 @@ function libelleSauvegarde(derniere) {
 // Met à jour tout ce qui dépend des données : compteurs, bandeau de rappel, Réglages
 function majAffichage() {
   const nbH = donnees.habituels.length, nbC = donnees.courses.length;
-  const resume = habituels(nbH) + ' · ' + pluriel(nbC, 'course');
+  const resume = habituels(nbH) + ', ' + pluriel(nbC, 'course');
   const enCours = donnees.course_en_cours;
-  document.getElementById('compteurs').textContent = (nbH === 0 && nbC === 0 && !enCours) ? 'Aucune donnée pour l\'instant. Importe un ticket depuis Réglages pour remplir tes produits habituels.' : resume + (enCours ? ' · course en cours (' + pluriel(nbArticles(enCours.panier), 'article') + ')' : '');
+  document.getElementById('compteurs').textContent = (nbH === 0 && nbC === 0 && !enCours) ? 'Aucune donnée pour l\'instant. Importe un ticket depuis Réglages pour remplir tes produits habituels.' : resume + (enCours ? ', course en cours (' + pluriel(nbArticles(enCours.panier), 'article') + ')' : '');
   document.getElementById('accueil-course').textContent = enCours ? 'Reprendre la course en cours' : '＋\u00a0Nouvelle course';
   document.getElementById('contenu').textContent = resume;
 
@@ -120,6 +125,7 @@ function majAffichage() {
   const st = document.getElementById('st-stockage');
   st.textContent = stockageProtege === null ? 'Inconnu' : (stockageProtege ? 'Protégé' : 'Non protégé');
   st.classList.toggle('ok', stockageProtege === true);
+  st.classList.toggle('or', stockageProtege === false);
   rendreCourse(); // l'écran Course dépend des données (restauration, import, etc.)
   rendreHistorique();
   rendreAccueilChiffres();
@@ -267,7 +273,7 @@ let analyse = null;      // résultat de analyserTicket() pour le texte collé
 let lignesImport = [];   // lignes de l'aperçu (avec leur case cochée ou non)
 let confirmeEcart = false; // vrai après un premier tap quand le total ne tombe pas juste
 
-const eur = c => (c / 100).toFixed(2).replace('.', ',') + ' €';
+const eur = c => (c / 100).toFixed(2).replace('.', ',') + '\u00a0€';
 
 // Crée un élément avec du texte (textContent : jamais de HTML venant du ticket)
 function el(tag, classe, texte) {
@@ -597,6 +603,7 @@ function rendreCourse() {
     const nom = h ? h.nom : '?';
     const kg = h && h.unite === 'kg';
     const ligne = el('div', 'ligne-c' + (i === ligneMiseEnValeur ? ' nouvelle' : ''));
+    const interieur = el('div', 'ligne-in');
     const corps = el('button', 'corps');
     corps.type = 'button';
     corps.setAttribute('aria-label', 'Modifier ' + nom);
@@ -616,7 +623,14 @@ function rendreCourse() {
     plus.addEventListener('click', () => bougerQte(i, 1));
     pas.append(moins, el('span', '', texteQte(l.qte)), plus);
     droite.append(pas);
-    ligne.append(pastilleRayon(h && h.rayon), corps, droite);
+    interieur.append(pastilleRayon(h && h.rayon), corps, droite);
+    const sup = el('button', 'glisse-sup', 'Supprimer');
+    sup.type = 'button';
+    sup.tabIndex = -1; // au clavier / VoiceOver : on passe par la feuille « Modifier la ligne » (bouton Supprimer)
+    sup.setAttribute('aria-hidden', 'true');
+    sup.addEventListener('click', () => supprimerParGlissement(i, nom));
+    ligne.append(sup, interieur);
+    brancherGlisser(ligne, interieur);
     carte.append(ligne);
   });
   zone.append(carte);
@@ -626,6 +640,63 @@ function rendreCourse() {
     ligneMiseEnValeur = -1;
     if (nouvelle && !document.getElementById('v-course').hidden) nouvelle.scrollIntoView({ block: 'nearest' });
   }
+}
+
+// Glisser une ligne vers la gauche : un bouton rouge « Supprimer » apparaît (96 px). Un tap dessus supprime, avec « Annuler » dans le bandeau.
+// Les gestes verticaux (défilement) ne sont pas touchés : touch-action: pan-y dans le CSS.
+let ligneGlissee = null; // la ligne actuellement ouverte
+function fermerGlissee() { if (ligneGlissee) { ligneGlissee.style.transform = ''; ligneGlissee.parentNode.classList.remove('ouverte'); ligneGlissee = null; } }
+function brancherGlisser(ligne, interieur) {
+  const LARGEUR = 96;
+  let x0 = null, y0 = 0, base = 0, dx = 0, glisse = false;
+  interieur.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    x0 = e.clientX; y0 = e.clientY; dx = 0; glisse = false;
+    base = ligneGlissee === interieur ? -LARGEUR : 0;
+  });
+  interieur.addEventListener('pointermove', e => {
+    if (x0 !== null && e.pointerType === 'mouse' && !e.buttons) x0 = null; // bouton relâché hors de la ligne
+    if (x0 === null) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!glisse) {
+      if (Math.abs(mx) < 10 || Math.abs(mx) < Math.abs(my)) return; // pas encore un geste horizontal
+      glisse = true;
+      if (ligneGlissee && ligneGlissee !== interieur) fermerGlissee();
+      try { interieur.setPointerCapture(e.pointerId); } catch (err) { /* ignoré */ }
+      interieur.classList.add('glisse');
+      ligne.classList.add('glisse-en-cours');
+    }
+    dx = Math.max(-LARGEUR, Math.min(0, base + mx));
+    interieur.style.transform = 'translateX(' + dx + 'px)';
+  });
+  const fin = () => {
+    if (x0 === null) return;
+    x0 = null;
+    interieur.classList.remove('glisse');
+    ligne.classList.remove('glisse-en-cours');
+    if (!glisse) return;
+    if (dx < -LARGEUR / 2) { interieur.style.transform = 'translateX(' + (-LARGEUR) + 'px)'; ligne.classList.add('ouverte'); ligneGlissee = interieur; }
+    else { interieur.style.transform = ''; ligne.classList.remove('ouverte'); if (ligneGlissee === interieur) ligneGlissee = null; }
+    setTimeout(() => { glisse = false; }, 0);
+  };
+  interieur.addEventListener('pointerup', fin);
+  interieur.addEventListener('pointercancel', fin);
+  // Un geste de glissement ne doit pas ouvrir la feuille ; un tap sur une ligne ouverte la referme
+  interieur.addEventListener('click', e => {
+    if (glisse || ligneGlissee === interieur) { e.stopPropagation(); e.preventDefault(); if (!glisse) fermerGlissee(); }
+  }, true);
+}
+function supprimerParGlissement(i, nom) {
+  const avant = donnees;
+  const res = supprimerLigne(donnees, i);
+  if (!res.ok) { dire(res.erreur); return; }
+  if (!enregistrerCourse(res.donnees)) { fermerGlissee(); return; }
+  ligneGlissee = null;
+  const apres = donnees;
+  montrerToast('« ' + nom + ' » supprimé', () => {
+    if (donnees !== apres) { dire('Trop tard pour annuler : la course a changé depuis.'); return; }
+    if (enregistrerCourse(avant)) dire('Suppression annulée.');
+  });
 }
 
 function bougerQte(i, sens) {
@@ -755,7 +826,7 @@ function soumettre(h, creer) {
     res = ajouterProduit(donnees, h.id, lect, dateDuJour());
     nomAjoute = h.nom;
   } else {
-    if (lect.prix === null) { ouvrirLigneNouveau(lect); viderModifs(); return; } // pas de prix : on le demande (pastilles déjà reportées)
+    if (lect.prix === null) { ouvrirLigneNouveau(lect); return; } // pas de prix : on le demande ; les pastilles restent allumées tant que le produit n'est pas enregistré
     res = creerEtAjouter(donnees, lect, dateDuJour());
     nomAjoute = lect.nom.charAt(0).toUpperCase() + lect.nom.slice(1);
   }
@@ -887,7 +958,7 @@ document.getElementById('lig-enregistrer').addEventListener('click', () => {
   const etatAvant = donnees, nomNouveau = etaitNouveau ? document.getElementById('lig-nom').textContent : '';
   const indexChange = indexLigneChangee(etatAvant, res.donnees);
   if (!enregistrerCourse(res.donnees)) return;
-  if (etaitNouveau) document.getElementById('crs-saisie').value = '';
+  if (etaitNouveau) { document.getElementById('crs-saisie').value = ''; viderModifs(); }
   fermerLigne();
   ligneMiseEnValeur = indexChange;
   rendreCourse(); // l'écran Course est maintenant visible : la ligne est surlignée et ramenée à l'écran
@@ -979,8 +1050,14 @@ function dateCourte(s) {
 
 function rendreAccueilChiffres() {
   const b = bilan(donnees);
-  document.getElementById('acc-recupere').textContent = eur(b.recupere);
-  document.getElementById('acc-declares').textContent = b.declares + (b.declares > 1 ? ' écarts déclarés' : ' écart déclaré');
+  // Pas de « 0,00 € » en vedette : tant que rien n'est récupéré, le héros invite à la chasse
+  const gros = document.getElementById('acc-recupere');
+  gros.textContent = b.recupere > 0 ? eur(b.recupere) : 'Prêt pour la chasse\u00a0?';
+  gros.classList.toggle('phrase', b.recupere === 0);
+  document.getElementById('acc-hero-label').textContent = b.recupere > 0 ? 'Carottes évitées' : 'Aucune carotte récupérée pour l\'instant';
+  const dec = document.getElementById('acc-declares');
+  dec.hidden = b.declares === 0;
+  dec.textContent = b.declares + (b.declares > 1 ? ' écarts déclarés' : ' écart déclaré');
   document.getElementById('acc-attente').textContent = b.enAttente + ' à réclamer ›';
   document.getElementById('acc-attente').hidden = b.enAttente === 0;
   const pc = document.getElementById('acc-comparer');
@@ -1063,6 +1140,8 @@ function rendreDetail() {
   document.getElementById('det-titre').textContent = dateCourte(c.date);
   const resume = document.getElementById('det-resume');
   resume.replaceChildren();
+  resume.hidden = false;
+  document.getElementById('det-h-resume').hidden = false;
   const attendu = totalCourse(c.panier);
   resume.append(ligneResume('Total attendu (' + pluriel(nbArticles(c.panier), 'article') + ')', eur(attendu)));
   const zone = document.getElementById('det-resultat');
@@ -1076,23 +1155,35 @@ function rendreDetail() {
   }
   bouton.textContent = 'Recoller le ticket';
   const cmp = comparerCourse(c, donnees.habituels);
-  resume.append(ligneResume('MONTANT DU sur le ticket', eur(cmp.ticketTotal)));
+  resume.append(ligneResume('Total payé (ticket)', eur(cmp.ticketTotal)));
   const d = cmp.difference;
-  resume.append(ligneResume('Différence', (d > 0 ? '+' : d < 0 ? '-' : '') + eur(Math.abs(d)), d > 0 ? 'car-txt' : 'ok-txt'));
+  const signe = x => (x > 0 ? '+' : x < 0 ? '-' : '') + eur(Math.abs(x));
+  resume.append(ligneResume('Différence', signe(d), d > 0 ? 'car-txt' : 'ok-txt'));
+  // La différence est expliquée ligne par ligne : écarts de prix/remise/quantité, lignes hors course, reste
+  const surCourse = cmp.ecarts.filter(e => e.type !== 'absent').reduce((t, e) => t + e.montant, 0);
+  const horsCourse = cmp.ecarts.filter(e => e.type === 'absent').reduce((t, e) => t + e.montant, 0);
+  const reste = d - surCourse - horsCourse;
+  if (surCourse) resume.append(ligneResume('dont carottes (prix, remise, quantité)', signe(surCourse), 'sous'));
+  if (horsCourse) resume.append(ligneResume('dont lignes hors course à vérifier', signe(horsCourse), 'sous'));
+  if (reste && (surCourse || horsCourse)) resume.append(ligneResume('dont reste (non expliqué)', signe(reste), 'sous'));
 
   zone.append(enTeteEcarts(cmp.ecarts, c));
-  if (cmp.ecarts.length > 0) {
-    zone.append(el('h2', '', pluriel(cmp.ecarts.length, 'écart') + ' à examiner'));
-    const carte = el('div', 'card');
-    for (const e of cmp.ecarts) carte.append(carteEcart(e, c));
-    zone.append(carte);
-  }
+  // L'écran est un ticket de caisse : écarts, infos, puis totaux (le résumé chiffré y est déplacé)
+  const ticket = el('div', 'ticket');
+  ticket.append(el('div', 'entete', 'Ticket du ' + dateCourte(c.date) + ' · comparé à ta liste'));
+  if (cmp.ecarts.length === 0) ticket.append(el('div', 'note', 'Aucun écart : chaque ligne du ticket correspond à ta course.'));
+  for (const e of cmp.ecarts) { ticket.append(carteEcart(e, c)); ticket.append(el('div', 'sep')); }
   if (cmp.infos.length) {
-    zone.append(el('h2', '', 'À savoir (pas à réclamer)'));
-    const carte = el('div', 'card');
-    for (const x of cmp.infos) carte.append(el('div', 'info-l', x.texte));
-    zone.append(carte);
+    ticket.append(el('div', 'note gras', 'À savoir (pas à réclamer)'));
+    for (const x of cmp.infos) ticket.append(el('div', 'info-l', x.texte));
+    ticket.append(el('div', 'sep'));
   }
+  const totaux = el('div', 'totaux');
+  while (resume.firstChild) totaux.append(resume.firstChild);
+  ticket.append(totaux);
+  zone.append(ticket);
+  document.getElementById('det-h-resume').hidden = true;
+  resume.hidden = true;
   // Rappel de la course saisie
   zone.append(el('h2', '', 'Ta course'));
   const carte = el('div', 'card');
@@ -1140,28 +1231,31 @@ function etiquetteEcart(e) { return el('span', 'etq ' + classeEcart(e), TYPES_EC
 // que si tu l'as passé « À réclamer » (il est souvent un simple libellé à relier).
 function enTeteEcarts(ecarts, course) {
   const compte = [], aVerifier = [];
+  let recupere = 0, refuses = 0;
   for (const e of ecarts) {
     const dec = decision(course, e.cle);
     if (dec && dec.statut === 'pas_ecart') continue;
+    if (dec && dec.statut === 'rembourse') { recupere += dec.montant || e.montant; continue; } // déjà récupéré : plus à réclamer
+    if (dec && dec.statut === 'refuse') { refuses++; continue; } // refusé par le magasin : plus à réclamer
     if (e.type === 'absent' && !dec) { aVerifier.push(e); continue; }
     compte.push(e);
   }
-  const bloc = el('div', 'banniere');
+  // Verdict en une phrase (sans mot coloré) : l'orange est réservé au tampon et aux montants
+  const bloc = el('p', 'verdict');
   bloc.setAttribute('role', 'status');
+  const nbL = n => n + '\u00a0' + (n > 1 ? 'lignes' : 'ligne');
+  const dej = [];
+  if (recupere) dej.push(eur(recupere).replace(' ', '\u00a0') + ' déjà récupérés');
+  if (refuses) dej.push(refuses + ' refus');
   if (compte.length) {
-    bloc.append(el('small', '', 'Carottes repérées'), el('b', '', compte.length + ' · ' + eur(compte.reduce((s, e) => s + e.montant, 0))),
-      el('span', 'sous', 'À réclamer à l\'accueil. Bien vu !'));
+    const tot = compte.reduce((t, e) => t + e.montant, 0);
+    bloc.textContent = 'Bien vu ! ' + eur(tot).replace(' ', '\u00a0') + ' à réclamer sur ' + nbL(compte.length) + '.' + (dej.length ? ' (' + dej.join(', ') + ')' : '');
+  } else if (aVerifier.length === 0 && dej.length) {
+    bloc.textContent = recupere ? 'Tout est réglé : ' + eur(recupere).replace(' ', '\u00a0') + ' récupérés.' : 'Tout est réglé : rien de plus à réclamer.';
   } else if (aVerifier.length === 0) {
-    bloc.classList.add('parfaite');
-    bloc.append(el('small', '', 'Course parfaite'), el('b', '', 'Pas une carotte ✓'));
+    bloc.textContent = 'Course parfaite : pas une carotte ✓';
   } else {
-    bloc.classList.add('parfaite');
-    bloc.append(el('small', '', 'Pour l\'instant'), el('b', '', 'Rien à réclamer'));
-  }
-  if (aVerifier.length) {
-    const wrap = el('div');
-    wrap.append(bloc, el('p', 'sub', pluriel(aVerifier.length, 'ligne') + ' hors course à vérifier ci-dessous.'));
-    return wrap;
+    bloc.textContent = 'Rien à réclamer pour l\'instant. ' + nbL(aVerifier.length) + ' hors course à vérifier.';
   }
   return bloc;
 }
@@ -1190,10 +1284,19 @@ function carteEcart(e, course) {
   bloc.dataset.cle = e.cle;
   const tete = el('div', 'tete');
   const titre = el('div', 't');
-  titre.append(etiquetteEcart(e), el('span', '', e.titre));
+  titre.append(el('span', '', e.titre));
   bloc.dataset.type = e.type;
   tete.append(titre, el('div', 'mnt', eur(e.montant)));
-  bloc.append(tete, el('div', 'sub', e.detail));
+  bloc.append(tete);
+  // Hors course : la question tient dans le tampon, les 3 réponses dans les boutons (plus de paragraphe)
+  if (e.type !== 'absent') bloc.append(el('div', 'note', e.detail));
+  if (e.type === 'absent' && (!dec || dec.statut === 'pas_ecart')) {
+    if (!dec) bloc.append(el('span', 'tampon doute', 'Tu l\'as pris ?'));
+  } else if (!dec || dec.statut === 'a_reclamer') {
+    bloc.append(el('span', 'tampon', 'Carotte +' + eur(e.montant).replace(' ', '\u00a0')));
+  } else {
+    bloc.append(el('span', 'tampon doute', TYPES_ECART[e.type] || ''));
+  }
   const actions = el('div', 'actions');
   if (relierOuvert === e.cle && !dec) {
     const sel = el('select', 'saisie');
@@ -1219,9 +1322,9 @@ function carteEcart(e, course) {
       bouton('Annuler', '', () => { remboursementOuvert = null; rendreDetail(); }));
   } else if (!dec && e.type === 'absent') {
     actions.append(
-      bouton('Relier à un produit', 'pri', () => { relierOuvert = e.cle; remboursementOuvert = null; rendreDetail(); }, 'Relier à un produit de ta course : ' + e.titre),
-      bouton('Je l\'ai bien pris', '', () => changerStatut(e.cle, 'pas_ecart'), 'Je l\'ai bien pris : ' + e.titre),
-      bouton('À réclamer', '', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre));
+      bouton('Oui', '', () => changerStatut(e.cle, 'pas_ecart'), 'Oui, je l\'ai bien pris : ' + e.titre),
+      bouton('Autre nom', '', () => { relierOuvert = e.cle; remboursementOuvert = null; rendreDetail(); }, 'Autre nom : relier à un produit de ta course : ' + e.titre),
+      bouton('Non', 'rec', () => changerStatut(e.cle, 'a_reclamer'), 'Non, je ne l\'ai pas pris : à réclamer : ' + e.titre));
   } else if (!dec) {
     actions.append(
       bouton('À réclamer', 'pri rec', () => changerStatut(e.cle, 'a_reclamer'), 'À réclamer : ' + e.titre),
@@ -1346,7 +1449,7 @@ function rendreCollage(premiere) {
   document.getElementById('col-resume').textContent = (aRegarder.length === 0 ? 'Aucun écart' : pluriel(aRegarder.length, 'écart') + ' · ' + eur(aRegarder.reduce((s, e) => s + e.montant, 0)))
     + (horsCourse ? ' · ' + pluriel(horsCourse, 'ligne') + ' hors course' : '');
   apercu.append(ligneResume('Total attendu', eur(cmp.attendu)));
-  apercu.append(ligneResume('MONTANT DU', eur(cmp.ticketTotal)));
+  apercu.append(ligneResume('Total payé (ticket)', eur(cmp.ticketTotal)));
   if (cmp.ecarts.length === 0) apercu.append(el('div', 'vide', 'Aucun écart.'));
   for (const e of cmp.ecarts) {
     const r = el('div', 'row ecart-l ' + classeEcart(e));
@@ -1382,3 +1485,14 @@ for (const b of document.querySelectorAll('.retour[data-retour]')) {
 }
 
 majAffichage();
+
+
+// --- Feuille « Modifier la ligne » : se ferme en touchant le voile ou avec Échap ---
+let debutSurVoile = false;
+document.addEventListener('pointerdown', e => { debutSurVoile = e.target === document.body; });
+document.addEventListener('click', e => {
+  if (e.target === document.body && debutSurVoile && document.body.classList.contains('feuille-ouverte')) document.getElementById('lig-annuler').click();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('feuille-ouverte')) document.getElementById('lig-annuler').click();
+});

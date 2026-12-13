@@ -20,7 +20,7 @@ const OUTILS_CMP = (typeof module !== 'undefined')
 
 const STATUTS = ['a_reclamer', 'pas_ecart', 'rembourse', 'refuse'];
 
-const eurosCmp = c => (c / 100).toFixed(2).replace('.', ',') + ' €';
+const eurosCmp = c => (c / 100).toFixed(2).replace('.', ',') + '\u00a0€';
 
 // --- Préparer le ticket ---------------------------------------------------------
 

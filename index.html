@@ -30,8 +30,8 @@
       <div><h1 id="acc-titre">Salut, chasseur</h1><small id="acc-date"></small></div>
     </div>
     <div class="hero">
-      <small>Carottes évitées</small>
-      <b id="acc-recupere">0,00 €</b>
+      <small id="acc-hero-label">Carottes évitées</small>
+      <b id="acc-recupere">Prêt pour la chasse&nbsp;?</b>
       <div class="pills"><span class="pill" id="acc-declares">0 écart déclaré</span><button type="button" class="pill car" id="acc-attente" data-go="historique">0 à réclamer ›</button><button type="button" class="pill" id="acc-comparer" data-go="historique" hidden>0 course à comparer ›</button></div>
     </div>
     <button class="big" id="accueil-course" data-go="course">＋&nbsp;Nouvelle course</button>
@@ -112,11 +112,11 @@
     <button type="button" class="retour" data-retour="det-retour">‹ Historique</button>
     <h1 id="det-titre">Course</h1>
     <div id="det-resultat"></div>
-    <h2>Résumé</h2>
+    <h2 id="det-h-resume">Résumé</h2>
     <div class="card" id="det-resume"></div>
     <button type="button" class="btn" id="det-comparer">Comparer au ticket</button>
     <div class="msg sub" role="status" aria-live="polite"></div>
-    <button type="button" class="btn" id="det-retour" data-go="historique">Retour à l'historique</button>
+    <button type="button" id="det-retour" data-go="historique" hidden>Retour à l'historique</button>
   </section>
 
   <section id="v-coller" hidden>
