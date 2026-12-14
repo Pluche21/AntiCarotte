@@ -85,13 +85,17 @@ function validerPromo(p) {
 function validerLignePanier(l) {
   if (!l || typeof l !== 'object') return null;
   if (!estTexte(l.habituel_id, 50, 1) || !estCentimes(l.prix_rayon, false)) return null;
-  // Quantité : nombre fini > 0 (décimal permis pour un produit au kilo)
-  if (typeof l.qte !== 'number' || !Number.isFinite(l.qte) || l.qte <= 0 || l.qte > 10000) return null;
+  // v1.4 : unité de la ligne (facultative ; absente = unité du produit). Au kilo, qte = poids en kg, 0 = poids inconnu.
+  if (l.unite !== undefined && l.unite !== 'piece' && l.unite !== 'kg') return null;
+  // Quantité : nombre fini > 0 (décimal permis pour un produit au kilo ; 0 seulement pour une pesée sans poids noté)
+  if (typeof l.qte !== 'number' || !Number.isFinite(l.qte) || l.qte < 0 || l.qte > 10000 || (l.qte === 0 && l.unite !== 'kg')) return null;
   const dlc = l.dlc_courte === undefined ? false : l.dlc_courte;
   if (typeof dlc !== 'boolean') return null;
   const promo = validerPromo(l.promo);
   if (promo === undefined) return null;
-  return { habituel_id: l.habituel_id, qte: l.qte, prix_rayon: l.prix_rayon, dlc_courte: dlc, promo };
+  const sortie = { habituel_id: l.habituel_id, qte: l.qte, prix_rayon: l.prix_rayon, dlc_courte: dlc, promo };
+  if (l.unite !== undefined) sortie.unite = l.unite;
+  return sortie;
 }
 
 function validerTicket(t) {
@@ -102,7 +106,13 @@ function validerTicket(t) {
   const lignes = [], remises = [];
   for (const l of t.lignes) {
     if (!l || typeof l !== 'object' || !estTexte(l.libelle, 200, 1) || !estCentimes(l.prix, true)) return undefined; // négatif permis : annulation
-    lignes.push({ libelle: l.libelle, prix: l.prix });
+    const v = { libelle: l.libelle, prix: l.prix };
+    // v1.4 : produit pesé (facultatif) : poids en grammes et prix au kg en centimes, lus sur le ticket
+    if (l.poids !== undefined || l.prix_kg !== undefined) {
+      if (!Number.isSafeInteger(l.poids) || l.poids <= 0 || l.poids > 999999 || !estCentimes(l.prix_kg, false)) return undefined;
+      v.poids = l.poids; v.prix_kg = l.prix_kg;
+    }
+    lignes.push(v);
   }
   for (const r of t.remises) {
     if (!r || typeof r !== 'object' || !estTexte(r.libelle, 200, 1) || !estCentimes(r.montant, true)) return undefined;
@@ -151,6 +161,17 @@ function validerCourse(c) {
   return sortie;
 }
 
+// v1.4 : une ligne enregistrée avant la v1.4 n'a pas d'unité (elle prenait celle du produit).
+// On l'écrit sur la ligne : changer plus tard l'unité d'un produit ne doit pas réinterpréter l'historique.
+// Une ligne au poids décimal reste au kilo même si le produit est passé à la pièce.
+function figerUnites(panier, habituels) {
+  for (const l of panier) {
+    if (l.unite !== undefined) continue;
+    const h = habituels.find(x => x.id === l.habituel_id);
+    l.unite = (h && h.unite === 'kg') || !Number.isInteger(l.qte) ? 'kg' : 'piece';
+  }
+}
+
 // Contrôle strict d'un objet de données (fichier restauré OU contenu du stockage).
 // Renvoie une copie propre, ou null si quoi que ce soit est invalide.
 // « Liste blanche » : seuls les champs connus sont recopiés, tout le reste est jeté.
@@ -174,6 +195,7 @@ function valider(d) {
     if (!v) return null;
     // Chaque ligne de panier doit pointer vers un habituel existant
     if (!v.panier.every(l => ids.has(l.habituel_id))) return null;
+    figerUnites(v.panier, habituels);
     sortieCourses.push(v);
   }
   // Course en cours de saisie (facultative) : même forme qu'une course, sans ticket
@@ -181,10 +203,30 @@ function valider(d) {
   if (d.course_en_cours !== undefined && d.course_en_cours !== null) {
     const v = validerCourse(d.course_en_cours);
     if (!v || !v.panier.every(l => ids.has(l.habituel_id))) return null;
+    figerUnites(v.panier, habituels);
     enCours = { date: v.date, panier: v.panier };
+  }
+  // v1.4 : liste d'envies (facultative). Une envie peut pointer vers un produit (habituel_id) ou pas encore.
+  const envies = [];
+  if (d.envies !== undefined && d.envies !== null) {
+    if (!Array.isArray(d.envies) || d.envies.length > 200) return null;
+    const vues = new Set();
+    for (const e of d.envies) {
+      if (!e || typeof e !== 'object' || !estTexte(e.id, 50, 1) || vues.has(e.id) || !estTexte(e.nom, 200, 1)) return null;
+      const prix = e.prix === undefined ? null : e.prix;
+      if (prix !== null && (!estCentimes(prix, false) || prix === 0)) return null;
+      vues.add(e.id);
+      const v = { id: e.id, nom: e.nom, prix };
+      if (e.habituel_id !== undefined && e.habituel_id !== null) {
+        if (!estTexte(e.habituel_id, 50, 1)) return null;
+        if (ids.has(e.habituel_id)) v.habituel_id = e.habituel_id; // produit supprimé depuis : le lien est simplement oublié
+      }
+      envies.push(v);
+    }
   }
   const sortie = { version: 2, habituels, courses: sortieCourses };
   if (enCours) sortie.course_en_cours = enCours;
+  if (envies.length) sortie.envies = envies;
   return sortie;
 }
 

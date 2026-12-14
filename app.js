@@ -319,7 +319,7 @@ function rendreApercu() {
     if (l.etat === 'change' || l.etat === 'ancien') detail += ' (avant : ' + eur(l.ancienPrix) + ')';
     if (l.plusieursPrix) detail += ' · plusieurs prix sur ce ticket, le plus fréquent est retenu';
     n.append(el('div', 'sub', detail));
-    ligne.append(case_, n, el('div', 'p', eur(l.prix)));
+    ligne.append(case_, n, el('div', 'p', eur(l.prix) + (l.kg ? '/kg' : '')));
     liste.append(ligne);
   });
   majBoutonAjout();
@@ -569,6 +569,10 @@ function rendreCourse() {
   const panier = c ? c.panier : [];
   document.getElementById('crs-date').textContent = c ? 'Course du ' + dateLongue(c.date) : 'Nouvelle course';
   document.getElementById('crs-total').textContent = eur(totalCourse(panier));
+  const aPeser = panier.filter(poidsInconnu).length;
+  document.getElementById('crs-total-lib').textContent = 'Total attendu' + (aPeser ? ' + ' + aPeser + ' à peser' : '');
+  rendreSuggestionsCourse();
+  rendreEnvies();
   document.getElementById('crs-nb').textContent = texteQte(nbArticles(panier));
   document.getElementById('crs-terminer').hidden = panier.length === 0;
   document.getElementById('crs-terminer').dispatchEvent(new Event('desarmer'));
@@ -601,7 +605,7 @@ function rendreCourse() {
   panier.forEach((l, i) => {
     const h = donnees.habituels.find(x => x.id === l.habituel_id);
     const nom = h ? h.nom : '?';
-    const kg = h && h.unite === 'kg';
+    const kg = uniteLigne(l, h) === 'kg';
     const ligne = el('div', 'ligne-c' + (i === ligneMiseEnValeur ? ' nouvelle' : ''));
     const interieur = el('div', 'ligne-in');
     const corps = el('button', 'corps');
@@ -613,7 +617,15 @@ function rendreCourse() {
     if (l.dlc_courte) corps.append(el('span', 'tag dlc', 'DLC courte'));
     corps.addEventListener('click', () => ouvrirLigne(i));
     const droite = el('div', 'droite');
-    droite.append(el('div', 'mnt', eur(totalLigne(l))));
+    droite.append(el('div', 'mnt', poidsInconnu(l) ? 'à peser' : eur(totalLigne(l))));
+    if (kg) {
+      // Au kilo : pas de − / + (le poids se tape dans la feuille), on affiche le poids
+      const p = el('button', 'poids', l.qte ? textePoids(l.qte) : 'Poids ?');
+      p.type = 'button';
+      p.setAttribute('aria-label', (l.qte ? 'Poids ' + textePoids(l.qte) : 'Poids non noté') + ', modifier ' + nom);
+      p.addEventListener('click', () => ouvrirLigne(i));
+      droite.append(p);
+    }
     const pas = el('div', 'step');
     const moins = el('button', '', '−'), plus = el('button', '', '+');
     moins.type = plus.type = 'button';
@@ -622,7 +634,7 @@ function rendreCourse() {
     moins.addEventListener('click', () => bougerQte(i, -1));
     plus.addEventListener('click', () => bougerQte(i, 1));
     pas.append(moins, el('span', '', texteQte(l.qte)), plus);
-    droite.append(pas);
+    if (!kg) droite.append(pas);
     interieur.append(pastilleRayon(h && h.rayon), corps, droite);
     const sup = el('button', 'glisse-sup', 'Supprimer');
     sup.type = 'button';
@@ -709,8 +721,8 @@ function bougerQte(i, sens) {
 // Elles complètent la saisie (« Pâtes » + ×2 + 2e −68 % = « Pâtes 2x… (68% sur le 2eme) »).
 // Ce qui est écrit dans le texte reste prioritaire. Remises à zéro après chaque ajout.
 // auto = vrai quand la quantité 2 vient de la promo « 2e » (elle redevient 1 si on décoche la promo)
-let modifs = { qte: 1, auto: false, pct: 0, dlc: false };
-function viderModifs() { modifs = { qte: 1, auto: false, pct: 0, dlc: false }; rendreModifs(); }
+let modifs = { qte: 1, auto: false, pct: 0, dlc: false, kg: false };
+function viderModifs() { modifs = { qte: 1, auto: false, pct: 0, dlc: false, kg: false }; rendreModifs(); }
 function rendreModifs() {
   const zone = document.getElementById('crs-modifs');
   zone.replaceChildren();
@@ -739,6 +751,7 @@ function rendreModifs() {
       if (!modifs.pct && modifs.auto) { modifs.qte = 1; modifs.auto = false; }
     });
   }
+  pastille('Au kg', modifs.kg, 'Produit au kilo (prix au kg, poids facultatif)', () => { modifs.kg = !modifs.kg; if (modifs.kg) { modifs.pct = 0; modifs.qte = 1; modifs.auto = false; } });
   pastille('DLC', modifs.dlc, 'DLC courte (prix du paquet, ne change pas le prix habituel)', () => { modifs.dlc = !modifs.dlc; });
 }
 // Applique les pastilles à la saisie lue (seulement ce que le texte ne précise pas déjà)
@@ -747,6 +760,7 @@ function avecModifs(lect) {
   if (r.qte === null && modifs.qte > 1) r.qte = modifs.qte;
   if (!r.promo && modifs.pct) r.promo = { type: '2eme_remise', pct: modifs.pct };
   if (modifs.dlc) r.dlc = true;
+  if (modifs.kg) { r.kg = true; r.qte = null; if (r.promo && r.promo.type === '2eme_remise') r.promo = null; }
   return r;
 }
 
@@ -766,7 +780,7 @@ function majSuggestions() {
     zone.append(b);
   };
   for (const h of suggestions(donnees.habituels, texte, 8)) {
-    ajouterPastille(h.nom + ' · ' + eur(h.prix_rayon), () => soumettre(h, false));
+    ajouterPastille(h.nom + ' · ' + eur(h.prix_rayon) + (h.unite === 'kg' ? '/kg' : ''), () => soumettre(h, false));
   }
   if (!trouverExact(donnees.habituels, nom)) ajouterPastille('＋ Créer « ' + nom + ' »', () => soumettre(null, true), 'creer');
 }
@@ -806,8 +820,13 @@ function annoncerAjout(nom, etatAvant) {
 function soumettre(h, creer) {
   const saisie = document.getElementById('crs-saisie');
   const etatAvant = donnees;
-  const lu = lireSaisie(saisie.value);
+  let lu = lireSaisie(saisie.value);
   if (!lu.ok) { dire(lu.erreur); return; }
+  // « Farine 1kg 1,20 » : si « Farine 1kg » est un produit connu, c'est son nom, pas un poids
+  if (lu.kg && !h && !creer) {
+    const brut = lireSaisie(saisie.value, { sansKg: true });
+    if (brut.ok && trouverExact(donnees.habituels, brut.nom)) lu = brut;
+  }
   const lect = avecModifs(lu);
   if (!h && !creer) {
     h = trouverExact(donnees.habituels, lect.nom);
@@ -820,6 +839,10 @@ function soumettre(h, creer) {
       } else creer = true;
     }
   }
+  // Au kilo sans poids tapé : la feuille s'ouvre sur le champ Poids (facultatif : « Ajouter » sans poids = pesée en caisse)
+  // Produit à la pièce demandé au kilo : jamais de bascule silencieuse, la feuille montre « Au kg » et on confirme
+  if (h && ((lect.kg || h.unite === 'kg') && lect.poids === null || lect.kg && h.unite !== 'kg')) { ouvrirLignePesee(h, lect); return; }
+  if (!h && lect.kg) { ouvrirLigneNouveau(lect); return; }
   let res, nomAjoute, avant = null;
   if (h) {
     avant = h.prix_rayon;
@@ -834,11 +857,12 @@ function soumettre(h, creer) {
   ligneMiseEnValeur = indexLigneChangee(etatAvant, res.donnees);
   if (!enregistrerCourse(res.donnees)) { ligneMiseEnValeur = -1; return; }
   saisie.value = '';
-  modifs = { qte: 1, auto: false, pct: 0, dlc: false };
+  modifs = { qte: 1, auto: false, pct: 0, dlc: false, kg: false };
   majSuggestions();
   annoncerAjout(nomAjoute, etatAvant);
   let msg = '« ' + nomAjoute + ' » ajouté.';
-  if (h && lect.prix !== null && lect.prix !== avant && !lect.dlc) msg += ' Prix habituel mis à jour (' + eur(avant) + ' → ' + eur(lect.prix) + ').';
+  if (h && lect.kg && h.unite !== 'kg') msg += ' Produit passé au kilo.';
+  else if (h && lect.prix !== null && lect.prix !== avant && !lect.dlc) msg += ' Prix habituel mis à jour (' + eur(avant) + ' → ' + eur(lect.prix) + ').';
   if (!h) msg += ' Nouveau produit créé dans tes habituels.';
   if (lect.carte) msg += ' Avantage carte ignoré (crédit de fidélité, hors V1).';
   dire(msg);
@@ -849,14 +873,42 @@ document.getElementById('crs-saisie').addEventListener('input', () => { dire('')
 document.addEventListener('click', e => { if (e.target.closest('[data-go="course"]')) rendreCourse(); });
 
 // --- Feuille d'une ligne (modification) ou d'un nouveau produit sans prix ---
-function remplirChampsLigne(prix, qte, promo, dlc) {
+// v1.4 : mode de la feuille, « Par produit » (false) ou « Au kg » (true)
+let modeKg = false;
+function choisirMode(kg) {
+  modeKg = kg;
+  document.getElementById('lig-u-piece').setAttribute('aria-pressed', kg ? 'false' : 'true');
+  document.getElementById('lig-u-kg').setAttribute('aria-pressed', kg ? 'true' : 'false');
+  document.getElementById('lig-prix-label').textContent = kg ? 'Prix au kg (€)' : 'Prix en rayon (€)';
+  document.getElementById('lig-qte-label').textContent = kg ? 'Poids (kg, facultatif : vide = pesée en caisse)' : 'Quantité';
+  const q = document.getElementById('lig-qte');
+  q.placeholder = kg ? '0,352' : '';
+  document.getElementById('lig-qte-moins').hidden = kg;
+  document.getElementById('lig-qte-plus').hidden = kg;
+  const opt = document.querySelector('#lig-promo option[value="2eme_remise"]');
+  opt.disabled = kg;
+  if (kg && document.getElementById('lig-promo').value === '2eme_remise') { document.getElementById('lig-promo').value = 'none'; document.getElementById('lig-pct-bloc').hidden = true; }
+  majCalculLigne();
+}
+function basculerMode(kg) {
+  if (kg === modeKg) return;
+  // Le poids et la quantité ne se convertissent pas : le champ est vidé (pièce : 1)
+  document.getElementById('lig-qte').value = kg ? '' : '1';
+  choisirMode(kg);
+  const prix = document.getElementById('lig-prix');
+  if (prix.value) dire(kg ? 'Vérifie le prix : il est maintenant au kg.' : 'Vérifie le prix : il est maintenant à la pièce.');
+}
+document.getElementById('lig-u-piece').addEventListener('click', () => basculerMode(false));
+document.getElementById('lig-u-kg').addEventListener('click', () => basculerMode(true));
+
+function remplirChampsLigne(prix, qte, promo, dlc, kg) {
   document.getElementById('lig-prix').value = prix;
-  document.getElementById('lig-qte').value = texteQte(qte);
+  document.getElementById('lig-qte').value = kg ? (qte ? String(qte.toFixed(3)).replace('.', ',') : '') : texteQte(qte);
   document.getElementById('lig-promo').value = promo ? promo.type : 'none';
   document.getElementById('lig-pct').value = promo ? String(promo.pct) : '';
   document.getElementById('lig-dlc').checked = dlc;
   document.getElementById('lig-pct-bloc').hidden = !promo;
-  majCalculLigne();
+  choisirMode(!!kg);
 }
 
 function ouvrirLigne(i) {
@@ -865,12 +917,12 @@ function ouvrirLigne(i) {
   const h = donnees.habituels.find(x => x.id === l.habituel_id);
   desarmerLigne();
   ligneIndex = i;
-  nouveauProduit = null;
+  nouveauProduit = null; produitPese = null;
   document.getElementById('lig-titre').textContent = 'Modifier la ligne';
-  document.getElementById('lig-nom').textContent = h ? h.nom + (h.unite === 'kg' ? ' (au kilo)' : '') : '';
-  remplirChampsLigne(centimesEnTexte(l.prix_rayon), l.qte, l.promo, l.dlc_courte);
+  document.getElementById('lig-nom').textContent = h ? h.nom : '';
+  remplirChampsLigne(centimesEnTexte(l.prix_rayon), l.qte, l.promo, l.dlc_courte, uniteLigne(l, h) === 'kg');
   document.getElementById('lig-info').textContent = h
-    ? 'Prix habituel : ' + eur(h.prix_rayon) + (h.prix_date ? ' (daté du ' + h.prix_date + ')' : '') + '. Si tu changes le prix ici, il sera mis à jour dans tes habituels, sauf pour une DLC courte.'
+    ? 'Prix habituel : ' + eur(h.prix_rayon) + (h.unite === 'kg' ? '/kg' : '') + (h.prix_date ? ' (daté du ' + h.prix_date + ')' : '') + '. Si tu changes le prix ici, il sera mis à jour dans tes habituels, sauf pour une DLC courte.'
     : '';
   document.getElementById('lig-enregistrer').textContent = 'Enregistrer';
   document.getElementById('lig-supprimer').hidden = false;
@@ -879,22 +931,40 @@ function ouvrirLigne(i) {
 
 function ouvrirLigneNouveau(lect) {
   desarmerLigne();
-  ligneIndex = null;
+  ligneIndex = null; produitPese = null;
   nouveauProduit = lect;
   document.getElementById('lig-titre').textContent = 'Nouveau produit';
   document.getElementById('lig-nom').textContent = lect.nom.charAt(0).toUpperCase() + lect.nom.slice(1);
-  remplirChampsLigne('', lect.qte === null ? 1 : lect.qte, lect.promo, lect.dlc);
-  document.getElementById('lig-info').textContent = 'Ce produit n\'est pas dans tes habituels et tu n\'as pas donné de prix : indique-le. Il sera ajouté à tes habituels (pièce, sans rayon : tu pourras le compléter dans Réglages).';
+  remplirChampsLigne(lect.prix ? centimesEnTexte(lect.prix) : '', lect.kg ? lect.poids : (lect.qte === null ? 1 : lect.qte), lect.promo, lect.dlc, !!lect.kg);
+  document.getElementById('lig-info').textContent = 'Ce produit n\'est pas dans tes habituels : indique son prix (à la pièce, ou au kg avec « Au kg »). Il sera ajouté à tes habituels (sans rayon : tu pourras le compléter dans Réglages).';
   document.getElementById('lig-enregistrer').textContent = 'Ajouter à la course';
   document.getElementById('lig-supprimer').hidden = true;
   aller('ligne');
-  document.getElementById('lig-prix').focus();
+  document.getElementById(lect.prix ? 'lig-qte' : 'lig-prix').focus();
+}
+
+// v1.4 : produit connu au kilo, sans poids tapé. Le poids est facultatif (pesée en caisse).
+let produitPese = null; // { h, lect }
+function ouvrirLignePesee(h, lect) {
+  desarmerLigne();
+  ligneIndex = null; nouveauProduit = null;
+  produitPese = { h, lect };
+  const prix = lect.prix !== null ? lect.prix : (h.unite === 'kg' ? h.prix_rayon : null);
+  document.getElementById('lig-titre').textContent = 'Ajouter au kilo';
+  document.getElementById('lig-nom').textContent = h.nom;
+  remplirChampsLigne(prix ? centimesEnTexte(prix) : '', lect.poids || 0, lect.promo, lect.dlc, true);
+  document.getElementById('lig-info').textContent = (h.unite !== 'kg' ? '« ' + h.nom + ' » est noté à la pièce : en ajoutant au kg, il passera au kilo (ou choisis « Par produit »). ' : '')
+    + 'Tape le poids lu sur la balance du rayon, ou laisse vide si tu ne l\'as pas : la caisse pèsera et l\'app comparera au ticket.';
+  document.getElementById('lig-enregistrer').textContent = 'Ajouter à la course';
+  document.getElementById('lig-supprimer').hidden = true;
+  aller('ligne');
+  document.getElementById(prix ? 'lig-qte' : 'lig-prix').focus();
 }
 
 function fermerLigne() {
   desarmerLigne();
   ligneIndex = null;
-  nouveauProduit = null;
+  nouveauProduit = null; produitPese = null;
   aller('course');
 }
 
@@ -911,6 +981,13 @@ function majCalculLigne() {
   const prix = prixEnCentimes(document.getElementById('lig-prix').value);
   const qte = Number(String(document.getElementById('lig-qte').value).trim().replace(',', '.'));
   const z = document.getElementById('lig-calcul');
+  if (modeKg) {
+    const poids = lirePoids(document.getElementById('lig-qte').value);
+    z.textContent = prix === null ? '' : poids === null ? 'Poids invalide (exemple : 0,352).'
+      : poids === 0 ? 'Pesée en caisse : le montant viendra du ticket.'
+      : textePoids(poids) + ' × ' + eur(prix) + '/kg = ' + eur(brutLigne({ prix_rayon: prix, qte: poids }));
+    return;
+  }
   z.textContent = (prix !== null && qte > 0 && qte <= 999) ? texteQte(qte) + ' × ' + eur(prix) + ' = ' + eur(Math.round(prix * qte)) : '';
 }
 for (const id of ['lig-prix', 'lig-qte']) document.getElementById(id).addEventListener('input', majCalculLigne);
@@ -926,7 +1003,7 @@ document.getElementById('lig-annuler').addEventListener('click', fermerLigne);
 // Boutons − et + de la quantité : pas de 1 (pièce) ou de 0,1 (au kilo, reconnu au libellé « au kilo » de la fiche)
 function pasQteFeuille(sens) {
   const champ = document.getElementById('lig-qte');
-  const kilo = /au kilo/.test(document.getElementById('lig-nom').textContent);
+  const kilo = modeKg;
   const pas = kilo ? 0.1 : 1, mini = kilo ? 0.1 : 1;
   const actuel = Number(String(champ.value).trim().replace(',', '.'));
   const base = Number.isFinite(actuel) && actuel > 0 ? actuel : mini;
@@ -943,18 +1020,25 @@ document.getElementById('lig-enregistrer').addEventListener('click', () => {
     qte: document.getElementById('lig-qte').value,
     promo: document.getElementById('lig-promo').value,
     pct: document.getElementById('lig-pct').value,
-    dlc: document.getElementById('lig-dlc').checked
+    dlc: document.getElementById('lig-dlc').checked,
+    kg: modeKg
   };
   let res;
   if (nouveauProduit) {
     const lu = lireChamps(champs);
     if (!lu.ok) { dire(lu.erreur); return; }
-    res = creerEtAjouter(donnees, { ...nouveauProduit, prix: lu.prix, qte: lu.qte, promo: lu.promo, dlc: lu.dlc }, dateDuJour());
+    res = creerEtAjouter(donnees, { ...nouveauProduit, prix: lu.prix, qte: lu.kg ? null : lu.qte, promo: lu.promo, dlc: lu.dlc, kg: lu.kg, poids: lu.poids }, dateDuJour());
+  } else if (produitPese) {
+    const lu = lireChamps(champs);
+    if (!lu.ok) { dire(lu.erreur); return; }
+    res = ajouterProduit(donnees, produitPese.h.id, { ...produitPese.lect, prix: lu.prix, qte: lu.kg ? null : lu.qte, promo: lu.promo, dlc: lu.dlc, kg: lu.kg, unite: lu.kg ? 'kg' : 'piece', poids: lu.poids }, dateDuJour());
   } else if (ligneIndex !== null) {
     res = modifierLigne(donnees, ligneIndex, champs, dateDuJour());
   } else return;
   if (!res.ok) { dire(res.erreur); return; }
-  const etaitNouveau = nouveauProduit !== null;
+  const etaitNouveau = nouveauProduit !== null || produitPese !== null;
+  const habituelCree = nouveauProduit !== null;
+  const uniteChangee = produitPese !== null && (produitPese.h.unite === 'kg') !== modeKg;
   const etatAvant = donnees, nomNouveau = etaitNouveau ? document.getElementById('lig-nom').textContent : '';
   const indexChange = indexLigneChangee(etatAvant, res.donnees);
   if (!enregistrerCourse(res.donnees)) return;
@@ -963,7 +1047,7 @@ document.getElementById('lig-enregistrer').addEventListener('click', () => {
   ligneMiseEnValeur = indexChange;
   rendreCourse(); // l'écran Course est maintenant visible : la ligne est surlignée et ramenée à l'écran
   if (etaitNouveau) annoncerAjout(nomNouveau, etatAvant);
-  dire(etaitNouveau ? 'Produit ajouté à la course et à tes habituels.' : 'Ligne enregistrée.');
+  dire(etaitNouveau ? (habituelCree ? 'Produit ajouté à la course et à tes habituels.' : 'Produit ajouté à la course.' + (uniteChangee ? (modeKg ? ' Produit passé au kilo.' : ' Produit passé à la pièce.') : '')) : 'Ligne enregistrée.');
 });
 
 // Suppression d'une ligne « deux taps », armée POUR CETTE LIGNE seulement (comme pour la fiche d'un produit)
@@ -987,6 +1071,127 @@ document.getElementById('lig-supprimer').addEventListener('click', () => {
   if (!enregistrerCourse(res.donnees)) return;
   fermerLigne();
   dire('Ligne supprimée.');
+});
+
+// ============================================================================
+// v1.4 : suggestions « tu l'achètes à chaque course » et liste d'envies (logique dans comparaison.js et course.js)
+// ============================================================================
+
+// Suggestions refusées (« Pas maintenant ») : oubliées au rechargement et à la course suivante (rien n'est masqué durablement)
+let suggestionsFermees = null;  // date de la course pour laquelle la carte a été fermée
+const suggestionsCochees = new Set();
+function cleCourseSugg() { return donnees.course_en_cours ? donnees.course_en_cours.date : dateDuJour(); }
+
+function rendreSuggestionsCourse() {
+  const zone = document.getElementById('crs-sugg');
+  zone.replaceChildren();
+  const props = (suggestionsFermees === cleCourseSugg() || finCourse) ? [] : suggestionsHabituelles(donnees);
+  zone.hidden = props.length === 0;
+  if (!props.length) return;
+  for (const id of [...suggestionsCochees]) if (!props.some(p => p.id === id)) suggestionsCochees.delete(id);
+  const carte = el('div', 'card sugg');
+  carte.append(el('h2', '', 'Tu les prends presque à chaque course'));
+  carte.append(el('p', 'sub', 'Coche ceux à ajouter, puis confirme. Rien n\'est ajouté sans toi.'));
+  for (const p of props) {
+    const ligne = el('label', 'ligne-imp');
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.checked = suggestionsCochees.has(p.id);
+    c.addEventListener('change', () => { if (c.checked) suggestionsCochees.add(p.id); else suggestionsCochees.delete(p.id); majBoutonSugg(); });
+    const n = el('div', 'n');
+    n.append(el('div', 't', p.nom + (p.kg ? '' : (p.qte > 1 ? ' × ' + p.qte : ''))));
+    n.append(el('div', 'sub', p.fois + ' courses sur ' + p.sur + (p.kg ? ' · au kg, poids à noter ou pesée en caisse' : '')));
+    ligne.append(c, n, el('div', 'p', eur(p.prix) + (p.kg ? '/kg' : '')));
+    carte.append(ligne);
+  }
+  const actions = el('div', 'actions');
+  actions.append(bouton('Tout cocher', '', () => { for (const p of props) suggestionsCochees.add(p.id); rendreSuggestionsCourse(); const b = document.getElementById('sugg-ajouter'); if (b) b.focus(); }));
+  const ok = bouton('Ajouter', 'pri', () => {
+    const avant = donnees;
+    const res = ajouterSuggestions(donnees, [...suggestionsCochees], dateDuJour());
+    if (!res.ok) { dire(res.erreur); return; }
+    if (!enregistrerCourse(res.donnees)) return;
+    suggestionsCochees.clear();
+    const apres = donnees;
+    montrerToast('✓ ' + pluriel(res.nb, 'produit') + ' ajouté' + (res.nb > 1 ? 's' : ''), () => annulerAjout(avant, apres));
+    dire(pluriel(res.nb, 'produit') + ' ajouté' + (res.nb > 1 ? 's' : '') + ' à la course.');
+  });
+  ok.id = 'sugg-ajouter';
+  actions.append(ok, bouton('Pas maintenant', '', () => { suggestionsFermees = cleCourseSugg(); suggestionsCochees.clear(); rendreSuggestionsCourse(); }));
+  carte.append(actions);
+  zone.append(carte);
+  majBoutonSugg();
+}
+function majBoutonSugg() {
+  const b = document.getElementById('sugg-ajouter');
+  if (b) { const n = suggestionsCochees.size; b.textContent = n ? 'Ajouter (' + n + ')' : 'Ajouter'; b.disabled = n === 0; }
+}
+
+function rendreEnvies() {
+  const liste = document.getElementById('env-liste');
+  liste.replaceChildren();
+  const envies = donnees.envies || [];
+  document.getElementById('env-titre').textContent = envies.length ? 'Mes envies (' + envies.length + ')' : 'Mes envies';
+  document.getElementById('env-aide').textContent = envies.length ? 'Touche une envie pour l\'ajouter à la course' : 'Note ici ce qu\'il te faut, même sans prix';
+  for (const e of envies) {
+    const dedans = envieDansPanier(donnees, e);
+    const puce = el('div', 'envie' + (dedans ? ' dedans' : ''));
+    const h = envieHabituel(donnees.habituels, e);
+    const prix = e.prix !== null ? e.prix : (h ? h.prix_rayon : null);
+    const b = el('button', 'env-nom', (dedans ? '✓ ' : '') + e.nom + (prix ? ' · ' + eur(prix) + (h && h.unite === 'kg' && e.prix === null ? '/kg' : '') : ''));
+    b.type = 'button';
+    b.setAttribute('aria-label', dedans ? e.nom + ', déjà dans la course' : 'Ajouter ' + e.nom + ' à la course');
+    b.addEventListener('click', () => toucherEnvie(e.id));
+    const x = el('button', 'env-x', '×');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Retirer ' + e.nom + ' des envies');
+    x.addEventListener('click', () => {
+      const avant = donnees;
+      const res = retirerEnvie(donnees, e.id);
+      if (!res.ok) { dire(res.erreur); return; }
+      if (!enregistrerCourse(res.donnees)) return;
+      const apres = donnees;
+      montrerToast('« ' + e.nom + ' » retiré des envies', () => {
+        if (donnees !== apres) { dire('Trop tard pour annuler : la course a changé depuis.'); return; }
+        if (enregistrerCourse(avant)) dire('Envie remise.');
+      });
+    });
+    puce.append(b, x);
+    liste.append(puce);
+  }
+}
+
+function toucherEnvie(id) {
+  const e = (donnees.envies || []).find(x => x.id === id);
+  if (!e) return;
+  if (envieDansPanier(donnees, e)) { dire('« ' + e.nom + ' » est déjà dans la course. L\'envie partira quand le produit sera sur un ticket, ou avec ×.'); return; }
+  const avant = donnees;
+  const res = ajouterEnvieACourse(donnees, id, dateDuJour());
+  if (!res.ok) {
+    if (res.sansPrix) {
+      // Produit inconnu sans prix : on le met dans la barre de saisie, il suffit de taper le prix
+      const saisie = document.getElementById('crs-saisie');
+      saisie.value = e.nom + ' ';
+      majSuggestions();
+      saisie.focus();
+    }
+    dire(res.erreur);
+    return;
+  }
+  ligneMiseEnValeur = indexLigneChangee(avant, res.donnees);
+  if (!enregistrerCourse(res.donnees)) { ligneMiseEnValeur = -1; return; }
+  rendreCourse();
+  annoncerAjout(e.nom, avant);
+}
+
+document.getElementById('env-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const champ = document.getElementById('env-saisie');
+  const res = ajouterEnvie(donnees, champ.value);
+  if (!res.ok) { dire(res.erreur); return; }
+  if (!enregistrerCourse(res.donnees)) return;
+  champ.value = '';
+  dire('« ' + res.envie.nom + ' » ajouté à tes envies.');
 });
 
 // Fin ou abandon de la course (boutons « deux taps »)
@@ -1162,10 +1367,13 @@ function rendreDetail() {
   // La différence est expliquée ligne par ligne : écarts de prix/remise/quantité, lignes hors course, reste
   const surCourse = cmp.ecarts.filter(e => e.type !== 'absent').reduce((t, e) => t + e.montant, 0);
   const horsCourse = cmp.ecarts.filter(e => e.type === 'absent').reduce((t, e) => t + e.montant, 0);
-  const reste = d - surCourse - horsCourse;
+  // v1.4 : les « À savoir » chiffrés (remise plus forte que prévu, prix en ta faveur, poids…) expliquent le reste
+  const aSavoir = cmp.infos.reduce((t, x) => t + (x.montant || 0), 0);
+  const reste = d - surCourse - horsCourse - aSavoir;
   if (surCourse) resume.append(ligneResume('dont carottes (prix, remise, quantité)', signe(surCourse), 'sous'));
   if (horsCourse) resume.append(ligneResume('dont lignes hors course à vérifier', signe(horsCourse), 'sous'));
-  if (reste && (surCourse || horsCourse)) resume.append(ligneResume('dont reste (non expliqué)', signe(reste), 'sous'));
+  if (aSavoir) resume.append(ligneResume('dont écarts à savoir (pas à réclamer)', signe(aSavoir), 'sous'));
+  if (reste) resume.append(ligneResume('dont reste (non expliqué)', signe(reste), 'sous'));
 
   zone.append(enTeteEcarts(cmp.ecarts, c));
   // L'écran est un ticket de caisse : écarts, infos, puis totaux (le résumé chiffré y est déplacé)
@@ -1175,7 +1383,12 @@ function rendreDetail() {
   for (const e of cmp.ecarts) { ticket.append(carteEcart(e, c)); ticket.append(el('div', 'sep')); }
   if (cmp.infos.length) {
     ticket.append(el('div', 'note gras', 'À savoir (pas à réclamer)'));
-    for (const x of cmp.infos) ticket.append(el('div', 'info-l', x.texte));
+    for (const x of cmp.infos) {
+      const r = el('div', 'info-l' + (x.montant ? ' chiffre' : ''));
+      r.append(el('span', '', x.texte));
+      if (x.montant) r.append(el('span', 'mnt', signe(x.montant)));
+      ticket.append(r);
+    }
     ticket.append(el('div', 'sep'));
   }
   const totaux = el('div', 'totaux');
@@ -1191,9 +1404,10 @@ function rendreDetail() {
     const h = donnees.habituels.find(x => x.id === l.habituel_id);
     const r = el('div', 'row');
     const n = el('div', 'n');
-    n.append(el('div', 't', (h ? h.nom : '?') + (l.qte !== 1 ? ' × ' + texteQte(l.qte) : '')));
-    n.append(el('div', 'sub', eur(l.prix_rayon) + (l.promo ? ' · ' + etiquettePromo(l.promo) : '') + (l.dlc_courte ? ' · DLC courte' : '')));
-    r.append(n, el('div', 'mnt', eur(totalLigne(l))));
+    const kg = uniteLigne(l, h) === 'kg';
+    n.append(el('div', 't', (h ? h.nom : '?') + (kg ? (l.qte ? ' · ' + textePoids(l.qte) : ' · pesé en caisse') : (l.qte !== 1 ? ' × ' + texteQte(l.qte) : ''))));
+    n.append(el('div', 'sub', eur(l.prix_rayon) + (kg ? '/kg' : '') + (l.promo ? ' · ' + etiquettePromo(l.promo) : '') + (l.dlc_courte ? ' · DLC courte' : '')));
+    r.append(n, el('div', 'mnt', poidsInconnu(l) ? '—' : eur(totalLigne(l))));
     carte.append(r);
   }
   zone.append(carte);
@@ -1476,7 +1690,8 @@ document.getElementById('col-enregistrer').addEventListener('click', () => {
   const i = courseOuverte;
   ticketCmp = null; analyseCmp = null; choixCmp = new Map();
   ouvrirDetail(i);
-  dire('Comparaison enregistrée. Pense à sauvegarder dans Réglages.');
+  const env = res.enviesRetirees && res.enviesRetirees.length ? ' Envie' + (res.enviesRetirees.length > 1 ? 's' : '') + ' trouvée' + (res.enviesRetirees.length > 1 ? 's' : '') + ' sur le ticket et retirée' + (res.enviesRetirees.length > 1 ? 's' : '') + ' : ' + res.enviesRetirees.join(', ') + '.' : '';
+  dire('Comparaison enregistrée.' + env + ' Pense à sauvegarder dans Réglages.');
 });
 
 // « ‹ Retour » en haut des écrans secondaires : déclenche le bouton de retour du bas (même comportement)

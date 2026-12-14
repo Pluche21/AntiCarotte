@@ -414,3 +414,28 @@ body.feuille-ouverte::after { content: ""; position: fixed; inset: 0; background
 .hero b { max-width: 58%; }
 .hero b.phrase { max-width: 58%; }
 .hero small { display: block; }
+
+/* --- v1.4 : envies, suggestions, produits au kilo --- */
+.envies { padding: 10px 16px 14px; }
+.envies-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.envies-tete h2 { margin: 6px 0; color: var(--txt); }
+.env-liste { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.env-liste:empty { display: none; }
+.envie { display: flex; align-items: stretch; border-radius: 999px; background: var(--accbg); color: var(--acc); font-weight: 700; overflow: hidden; }
+.envie .env-nom { min-height: 44px; padding: 0 4px 0 14px; color: inherit; font-weight: 700; text-align: left; }
+.envie .env-x { min-width: 44px; min-height: 44px; color: inherit; font-size: 1.176rem; opacity: .75; }
+.envie.dedans { background: var(--fill); color: var(--sub); }
+.env-form { display: flex; gap: 8px; align-items: center; }
+.env-form .saisie { flex: 1; min-width: 0; margin: 0; box-shadow: none; background: var(--fill); }
+.env-form .btn { width: auto; flex: none; margin: 0; padding: 0 16px; min-height: 46px; }
+.sugg { padding: 10px 16px 14px; }
+.sugg h2 { margin: 6px 0 2px; color: var(--txt); }
+.sugg .ligne-imp .p { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sugg .actions button:disabled { opacity: .5; }
+.seg { display: flex; background: var(--fill); border-radius: 14px; padding: 3px; margin: 14px 0 0; }
+.seg button { flex: 1; min-height: 44px; border-radius: 11px; font-weight: 700; color: var(--sub); }
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--acc); box-shadow: var(--shadow); }
+.ligne-c .poids { min-height: 44px; padding: 0 12px; border-radius: 999px; background: var(--fill); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--acc); }
+.info-l.chiffre { display: flex; justify-content: space-between; gap: 12px; }
+.info-l.chiffre .mnt { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--sub); }
+.ticket .info-l.chiffre .mnt { color: var(--encre); }

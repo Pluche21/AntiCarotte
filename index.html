@@ -49,8 +49,18 @@
   <section id="v-course" hidden>
     <h1>Course</h1>
     <div class="total">
-      <div><small id="crs-date">Nouvelle course</small><b id="crs-total">0,00 €</b><small>Total attendu</small></div>
+      <div><small id="crs-date">Nouvelle course</small><b id="crs-total">0,00 €</b><small id="crs-total-lib">Total attendu</small></div>
       <div class="r"><small>Articles</small><b id="crs-nb">0</b></div>
+    </div>
+    <!-- v1.4 : produits achetés à presque chaque course (à cocher), puis liste d'envies -->
+    <div id="crs-sugg" hidden></div>
+    <div class="card envies" id="crs-envies">
+      <div class="envies-tete"><h2 id="env-titre">Mes envies</h2><small class="sub" id="env-aide">Touche une envie pour l'ajouter à la course</small></div>
+      <div class="env-liste" id="env-liste"></div>
+      <form class="env-form" id="env-form" autocomplete="off">
+        <input type="text" id="env-saisie" class="saisie" maxlength="210" enterkeyhint="done" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="Nouvelle envie" placeholder="Ex. sirop, ou sirop 2,50">
+        <button type="submit" class="btn" id="env-ajouter">Noter</button>
+      </form>
     </div>
     <div id="crs-liste"></div>
     <div class="msg sub" role="status" aria-live="polite"></div>
@@ -76,13 +86,18 @@
     <button type="button" class="retour" data-retour="lig-annuler">‹ Course</button>
     <h1 id="lig-titre">Modifier la ligne</h1>
     <p class="sub" id="lig-nom"></p>
-    <label class="champ" for="lig-prix">Prix en rayon (€, par pièce ou par kilo)</label>
+    <!-- v1.4 : commutateur d'unité (mémorisé dans le produit) -->
+    <div class="seg" role="group" aria-label="Unité">
+      <button type="button" id="lig-u-piece" aria-pressed="true">Par produit</button>
+      <button type="button" id="lig-u-kg" aria-pressed="false">Au kg</button>
+    </div>
+    <label class="champ" for="lig-prix" id="lig-prix-label">Prix en rayon (€)</label>
     <input type="text" id="lig-prix" class="saisie" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="1,98">
     <label class="champ" for="lig-qte" id="lig-qte-label">Quantité</label>
     <div class="qte-pas">
-      <button type="button" class="btn" id="lig-qte-moins" aria-label="Diminuer la quantité">−</button>
+      <button type="button" class="btn" id="lig-qte-moins" aria-label="Diminuer la quantité ou le poids">−</button>
       <input type="text" id="lig-qte" class="saisie" inputmode="decimal" maxlength="8" autocomplete="off">
-      <button type="button" class="btn" id="lig-qte-plus" aria-label="Augmenter la quantité">+</button>
+      <button type="button" class="btn" id="lig-qte-plus" aria-label="Augmenter la quantité ou le poids">+</button>
     </div>
     <p class="sub calcul" id="lig-calcul" aria-live="polite"></p>
     <label class="champ" for="lig-promo">Promo</label>
