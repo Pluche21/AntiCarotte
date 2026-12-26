@@ -264,6 +264,7 @@ function comparerCourse(course, habituels, manuel) {
   const compteur = new Map(); // pour des clés d'écart uniques : type|produit|prix -> n
   const cleUnique = base => { const n = (compteur.get(base) || 0) + 1; compteur.set(base, n); return base + '|' + n; };
   const baseRemise = new Map(); // v1.4 : ligne au kilo -> montant pesé sur le ticket (base de sa remise -X %)
+  const enTrop = [], manquants = []; // v1.4.1 : exemplaires en trop / non facturés, rapprochés après la boucle
   const lignesVues = new Set(); // produits de la course qui ont au moins un exemplaire sur le ticket
   for (const id of ids) {
     const lignes = course.panier.filter(l => l.habituel_id === id);
@@ -271,6 +272,11 @@ function comparerCourse(course, habituels, manuel) {
     const unites = parProduit.get(id) || [];
     const nom = nomDe(id);
     if (unites.length === 0) {
+      // À la pièce et sans promo : le même article est peut-être sur le ticket sous un autre nom (voir 2 bis)
+      if (lignes.every(l => O_unite(l, h) !== 'kg' && !l.promo)) {
+        manquants.push({ id, nom, total: true, prix: lignes.flatMap(l => Array(Math.round(l.qte)).fill(l.prix_rayon)) });
+        continue;
+      }
       infos.push({ texte: nom + ' : dans ta course mais absent du ticket (non facturé, ou pas passé en caisse).', montant: -lignes.reduce((s, l) => s + O.totalLigne(l), 0) });
       continue;
     }
@@ -298,12 +304,33 @@ function comparerCourse(course, habituels, manuel) {
       else infos.push({ texte: nom + ' : ' + eurosCmp(un[i].prix) + ' en caisse contre ' + eurosCmp(pl[i].prix) + ' noté (en ta faveur).', montant: un[i].prix - pl[i].prix });
     }
     // c. exemplaires en trop sur le ticket
-    for (let i = n; i < un.length; i++) {
-      ecarts.push({ cle: cleUnique('trop|' + id + '|' + un[i].prix), type: 'trop', habituel_id: id, montant: un[i].prix,
-        titre: nom + ' : compté en trop', detail: 'Le ticket en compte plus que ta course (' + eurosCmp(un[i].prix) + ' en plus).' });
-    }
+    for (let i = n; i < un.length; i++) enTrop.push({ id, nom, prix: un[i].prix });
     // d. exemplaires notés mais pas facturés
-    if (pl.length > n) infos.push({ texte: nom + ' : ' + (pl.length - n) + ' exemplaire(s) noté(s) mais pas sur le ticket.', montant: -pl.slice(n).reduce((s, p) => s + p.prix, 0) });
+    if (pl.length > n) manquants.push({ id, nom, total: false, prix: pl.slice(n).map(p => p.prix) });
+  }
+
+  // 2 bis (v1.4.1). « Steak haché » compté en trop et « Haché de veau » absent du ticket, au même prix et avec un mot
+  // en commun : c'est le même article sous deux noms. L'effet sur le total est nul, il n'y a rien à réclamer.
+  // Le mot commun est exigé : deux produits sans rapport au même prix restent deux constats séparés.
+  const motsProduit = id => { const h = habituels.find(x => x.id === id); return h ? [h.nom, ...h.libelles_ticket].flatMap(motsDe) : []; };
+  for (const m of manquants) {
+    const miens = motsProduit(m.id), echanges = new Map(); // nom du produit en trop -> nombre
+    m.prix = m.prix.filter(prix => {
+      const k = enTrop.findIndex(t => t.id !== m.id && t.prix === prix && motsProduit(t.id).some(a => miens.some(b => memeMot(a, b))));
+      if (k < 0) return true;
+      echanges.set(enTrop[k].nom, (echanges.get(enTrop[k].nom) || 0) + 1);
+      enTrop.splice(k, 1);
+      return false;
+    });
+    for (const [nom, nb] of echanges) infos.push({ texte: m.nom + ' : ' + nb + ' exemplaire(s) facturé(s) sous le nom « ' + nom + ' », au même prix. Rien à réclamer.' });
+    if (!m.prix.length) continue;
+    const montant = -m.prix.reduce((t, p) => t + p, 0);
+    if (m.total && !echanges.size) infos.push({ texte: m.nom + ' : dans ta course mais absent du ticket (non facturé, ou pas passé en caisse).', montant });
+    else infos.push({ texte: m.nom + ' : ' + m.prix.length + ' exemplaire(s) noté(s) mais pas sur le ticket.', montant });
+  }
+  for (const t of enTrop) {
+    ecarts.push({ cle: cleUnique('trop|' + t.id + '|' + t.prix), type: 'trop', habituel_id: t.id, montant: t.prix,
+      titre: t.nom + ' : compté en trop', detail: 'Le ticket en compte plus que ta course (' + eurosCmp(t.prix) + ' en plus).' });
   }
 
   // 3. Lignes du ticket qui ne correspondent à rien dans ta course
@@ -355,6 +382,20 @@ function comparerCourse(course, habituels, manuel) {
     const a = attendues.filter(x => x.ticket !== null && x.type === r.type && x.pct === r.pct && x.somme < x.montant && lie(r, x))
       .sort((x, y) => proximite(r, y) - proximite(r, x))[0];
     if (a) { r.pris = true; a.somme += r.montant; }
+  }
+  // v1.4.1 : remise libellée par la MARQUE, absente du nom du produit (« 2EME A -60% PRESIDEN » pour « Beurre doux la motte »).
+  // Rattachée seulement si tout concorde : même type, même %, même montant au centime, un seul candidat de chaque côté,
+  // et la remise ne désigne aucun autre produit de la course.
+  const motsPanier = [...ids].map(id => { const h = habituels.find(x => x.id === id); return { id, ws: h ? [h.nom, ...h.libelles_ticket].flatMap(motsAlnum) : [] }; });
+  for (const a of attendues) {
+    if (a.ticket !== null) continue;
+    const memes = (x, y) => x.type === y.type && x.pct === y.pct && x.montant === y.montant;
+    const candidates = remisesTicket.filter(r => !r.pris && r.type !== null && memes(r, a));
+    if (candidates.length !== 1 || attendues.filter(x => x.ticket === null && memes(x, a)).length !== 1) continue;
+    const r = candidates[0];
+    if (motsPanier.some(p => p.id !== a.id && lie(r, p))) continue;
+    r.pris = true; a.ticket = r; a.somme = r.montant;
+    infos.push({ texte: nomDe(a.id) + ' : remise « ' + r.brut.libelle + ' » rattachée à ce produit (même pourcentage, même montant). Rien à réclamer.' });
   }
   // Même marque, produits différents, remises « 2e à -X % » : le ticket peut imprimer UNE seule remise pour plusieurs produits
   // (2 pestos différents, « 2EME A -68% BARILLA » de 2,66 €) ou former les lots entre produits différents

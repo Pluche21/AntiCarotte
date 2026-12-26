@@ -4,8 +4,11 @@
 const ECRANS = ['accueil', 'course', 'historique', 'detail', 'coller', 'reglages', 'import', 'habituels', 'fiche', 'ligne'];
 
 let ecranPrecedent = null;
+const estChampTexte = c => !!c && /^(INPUT|TEXTAREA)$/.test(c.tagName) && !/^(checkbox|radio|file|button)$/.test(c.type);
 function aller(nom) {
   if (!ECRANS.includes(nom)) return;
+  // v1.4.1 : champ quitté AVANT de masquer l'écran, sinon l'iPhone ne signale pas la fermeture du clavier
+  if (estChampTexte(document.activeElement)) document.activeElement.blur();
   const feuille = nom === 'ligne'; // « Modifier la ligne » est une feuille posée sur l'écran Course
   const retourDeFeuille = nom === 'course' && ecranPrecedent === 'ligne'; // on garde la place dans la liste
   for (const e of ECRANS) {
@@ -1411,6 +1414,32 @@ function rendreDetail() {
     carte.append(r);
   }
   zone.append(carte);
+  zone.append(ticketLu(c));
+}
+
+// v1.4.1 : relire le ticket enregistré, ligne par ligne, avec le produit auquel l'app a relié chaque libellé.
+// Seules les lignes d'articles, les remises et le total sont gardés : pas l'en-tête ni la carte de fidélité.
+function ticketLu(c) {
+  const bloc = el('details', 'avance');
+  bloc.id = 'det-ticket-lu';
+  bloc.append(el('summary', '', 'Revoir le ticket collé (' + pluriel(c.ticket.lignes.length, 'ligne') + ')'));
+  const ids = new Set(c.panier.map(l => l.habituel_id));
+  const index = indexAlias(donnees.habituels, ids);
+  const carte = el('div', 'card');
+  for (const l of c.ticket.lignes) {
+    const id = idDuLibelle(l.libelle, index);
+    const h = donnees.habituels.find(x => x.id === id);
+    const r = el('div', 'row'), n = el('div', 'n');
+    n.append(el('div', 't', l.libelle));
+    n.append(el('div', 'sub', (l.poids !== undefined ? textePoids(l.poids / 1000) + ' × ' + eur(l.prix_kg) + '/kg · ' : '')
+      + (h && ids.has(id) ? 'Relié à : ' + h.nom : 'Pas dans ta course')));
+    r.append(n, el('div', 'mnt', eur(l.prix)));
+    carte.append(r);
+  }
+  for (const x of c.ticket.remises) carte.append(ligneResume(x.libelle, (x.montant < 0 ? '-' : '') + eur(Math.abs(x.montant))));
+  carte.append(ligneResume('MONTANT DU', eur(c.ticket.total)));
+  bloc.append(carte);
+  return bloc;
 }
 
 function bouton(texte, classe, action, aria) {
@@ -1711,3 +1740,53 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.body.classList.contains('feuille-ouverte')) document.getElementById('lig-annuler').click();
 });
+
+// --- v1.4.1 : feuille et clavier iOS ---
+// Sur iPhone le clavier recouvre la page sans la redimensionner : la feuille (90 % de l'écran) passait derrière lui.
+// On la cale sur la zone réellement visible (visualViewport) et on amène le champ tapé en vue.
+(function () {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const racine = document.documentElement.style;
+  function caler() {
+    const ouverte = document.body.classList.contains('feuille-ouverte');
+    const bas = Math.max(0, window.innerHeight - vv.height - vv.offsetTop); // hauteur du clavier
+    const clavier = ouverte && bas > 80;
+    document.body.classList.toggle('clavier', clavier);
+    if (clavier) { racine.setProperty('--vv-h', Math.round(vv.height * 0.96) + 'px'); racine.setProperty('--vv-bas', Math.round(bas) + 'px'); }
+    else { racine.removeProperty('--vv-h'); racine.removeProperty('--vv-bas'); }
+  }
+  function enVue(e) {
+    const c = e.target;
+    if (!c || !c.closest || !c.closest('#v-ligne') || !/^(INPUT|SELECT|TEXTAREA)$/.test(c.tagName)) return;
+    setTimeout(() => { caler(); c.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300); // laisse le clavier finir de monter
+  }
+  vv.addEventListener('resize', caler);
+  vv.addEventListener('scroll', caler);
+  document.addEventListener('focusin', enVue);
+})();
+
+// --- v1.4.1 : barre d'onglets restée au milieu de l'écran après fermeture du clavier ---
+// Défaut connu d'iOS 26 : après le clavier, les éléments « position: fixed » peuvent garder leur position décalée.
+// Une fois le clavier fermé, on retire puis remet la barre et on défile d'un pixel aller-retour : Safari recalcule sa place.
+(function () {
+  let minuterie = null;
+  function replacer() {
+    if (estChampTexte(document.activeElement) || document.body.classList.contains('feuille-ouverte')) return;
+    for (const barre of document.querySelectorAll('.tabs, .barre')) {
+      barre.style.display = 'none';
+      void barre.offsetHeight; // force le calcul de la mise en page
+      barre.style.display = '';
+    }
+    window.scrollBy(0, 1);
+    window.scrollBy(0, -1);
+  }
+  document.addEventListener('focusout', e => {
+    if (!estChampTexte(e.target)) return;
+    clearTimeout(minuterie);
+    minuterie = setTimeout(replacer, 400); // laisse le clavier finir de descendre
+  });
+  // Autres occasions de se remettre en place : changement d'onglet, retour dans l'app
+  document.addEventListener('click', e => { if (e.target.closest('[data-go]')) { clearTimeout(minuterie); minuterie = setTimeout(replacer, 400); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(minuterie); minuterie = setTimeout(replacer, 400); } });
+})();
